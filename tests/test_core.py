@@ -116,6 +116,30 @@ class ToolkitCoreTests(unittest.TestCase):
             self.assertEqual(status, 403, f"Expected 403 for {endpoint}, got {status}")
             self.assertEqual(body.get("code"), "PERMISSION_DENIED")
 
+    def test_keep_alive_multiple_posts_do_not_corrupt_stream(self) -> None:
+        import http.client
+
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.port, timeout=10)
+        headers = {
+            "Content-Type": "application/json",
+            "X-Toolkit-Token": self.server.shell_token,
+            "Connection": "keep-alive",
+        }
+        try:
+            for endpoint in (
+                "/api/shell/state",
+                "/api/shell/modules/refresh",
+                "/api/shell/sync/sources/list",
+                "/api/shell/state",
+            ):
+                conn.request("POST", endpoint, body="{}", headers=headers)
+                resp = conn.getresponse()
+                data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 200, f"Keep-alive POST to {endpoint} returned {resp.status}")
+                self.assertTrue(data["ok"])
+        finally:
+            conn.close()
+
     def test_semver_comparison(self) -> None:
         self.assertEqual(compare_versions("1.2.10", "1.2.2"), 1)
         self.assertEqual(compare_versions("1.0.0", "1.0.0"), 0)

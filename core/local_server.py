@@ -125,10 +125,13 @@ class ToolkitLocalServer:
                 self._send_bytes(raw, "application/json; charset=utf-8", status=status)
 
             def _read_body(self, max_bytes: int = 120 * 1024 * 1024) -> bytes:
+                if hasattr(self, "_cached_body") and self._cached_body is not None:
+                    return self._cached_body
                 length = int(self.headers.get("Content-Length") or "0")
                 if length < 0 or length > max_bytes:
                     raise ValueError("Request body exceeds maximum allowed size.")
-                return self.rfile.read(length) if length > 0 else b""
+                self._cached_body = self.rfile.read(length) if length > 0 else b""
+                return self._cached_body
 
             def _read_json(self) -> dict[str, Any]:
                 raw = self._read_body()
@@ -136,6 +139,11 @@ class ToolkitLocalServer:
                     return {}
                 parsed = json.loads(raw.decode("utf-8"))
                 return parsed if isinstance(parsed, dict) else {}
+
+            def do_OPTIONS(self) -> None:
+                self.send_response(HTTPStatus.NO_CONTENT)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
 
             def _require_shell_auth(self) -> bool:
                 token = self.headers.get("X-Toolkit-Token", "")
@@ -248,8 +256,13 @@ class ToolkitLocalServer:
             def do_POST(self) -> None:
                 parsed = urllib.parse.urlsplit(self.path)
                 path = parsed.path
+                self._cached_body = None
 
                 try:
+                    # Always drain the full POST body upfront so HTTP/1.1 keep-alive connections
+                    # never leave unread payload bytes in the socket stream for the next request.
+                    self._read_body()
+
                     # 1. Universal Native Bridge RPC (for both modules and shell)
                     if path == "/api/bridge":
                         token = self.headers.get("X-Toolkit-Token", "")
