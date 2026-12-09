@@ -48,6 +48,20 @@ Copy-Item (Join-Path $ProjectRoot "modules\README.txt") (Join-Path $PortableDir 
 
 $ExeInfo = Get-Item (Join-Path $PortableDir "Formetco-TSE-Toolkit.exe")
 $SizeMB = [math]::Round($ExeInfo.Length / 1MB, 2)
+
+# Notify Windows Explorer to refresh cached executable icons immediately
+try {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public class ShellIconRefresh {
+    [DllImport("shell32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    public static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);
+}
+"@ -ErrorAction SilentlyContinue
+    [ShellIconRefresh]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
+} catch {}
+
 Write-Host ""
 Write-Host "Build complete!" -ForegroundColor Green
 Write-Host "Portable folder : $PortableDir"

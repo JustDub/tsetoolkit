@@ -21,8 +21,8 @@ def generate_icons(out_dir: Path) -> None:
     canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
 
-    # Dark obsidian rounded badge so both the white and crimson halves stay crisp on any Windows desktop/taskbar
-    pad = 20
+    # Dark carbon rounded badge so both the white and crimson halves of the Formetco shield stay crisp on any Windows background
+    pad = 16
     draw.rounded_rectangle(
         [pad, pad, size - pad, size - pad],
         radius=104,
@@ -31,7 +31,7 @@ def generate_icons(out_dir: Path) -> None:
         width=12,
     )
 
-    inner_max = 356
+    inner_max = 388
     logo.thumbnail((inner_max, inner_max), Image.Resampling.LANCZOS)
     x = (size - logo.width) // 2
     y = (size - logo.height) // 2
@@ -40,10 +40,12 @@ def generate_icons(out_dir: Path) -> None:
     png_path = out_dir / "app.png"
     ico_path = out_dir / "app.ico"
     canvas.save(png_path, format="PNG")
+    # Use classic BMP/DIB format for full Windows Explorer, Taskbar, Alt+Tab, and WinForms compatibility
     canvas.save(
         ico_path,
         format="ICO",
-        sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)],
+        bitmap_format="bmp",
+        sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (24, 24), (16, 16)],
     )
     print(f"Generated {png_path} and {ico_path} from {logo_path.name}")
 

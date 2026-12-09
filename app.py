@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import sys
@@ -39,6 +40,13 @@ def _setup_logging(logs_dir: Path) -> None:
 
 
 def main() -> int:
+    # Ensure Windows taskbar binds the embedded Formetco icon cleanly to this process
+    if os.name == "nt":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Formetco.TSEToolkit")
+        except Exception:
+            pass
+
     paths = resolve_paths()
     _setup_logging(paths.logs_dir)
     logger = logging.getLogger("toolkit")
