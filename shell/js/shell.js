@@ -501,7 +501,7 @@
           <p>Click <strong>Sync with GitHub</strong> to install available Formetco TSE modules.</p>
         </div>`;
     } else {
-      const elevatedSet = new Set(["network", "files", "shell", "launch"]);
+      const elevatedSet = new Set(["network", "files", "shell", "launch", "serial"]);
       const rows = state.modules
         .map((m) => {
           const permTags = (m.permissions || [])

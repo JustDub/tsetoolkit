@@ -219,7 +219,7 @@ class ToolkitCoreTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(body["result"]["open"])
 
-        # Module blocked from undeclared shell permission
+        # Module blocked from undeclared shell & serial permissions
         status, body = self._post_json(
             "/api/bridge",
             {"method": "shell.runPowerShell", "params": {"script": "Write-Output 'hi'"}},
@@ -228,7 +228,23 @@ class ToolkitCoreTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertEqual(body.get("code"), "PERMISSION_DENIED")
 
-        # Shell token can run PowerShell
+        status, body = self._post_json(
+            "/api/bridge",
+            {"method": "serial.listPorts", "params": {}},
+            mod_token,
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(body.get("code"), "PERMISSION_DENIED")
+
+        # Shell token can list COM ports and run PowerShell
+        status, body = self._post_json(
+            "/api/bridge",
+            {"method": "serial.listPorts", "params": {}},
+            self.server.shell_token,
+        )
+        self.assertEqual(status, 200)
+        self.assertIsInstance(body["result"]["ports"], list)
+
         status, body = self._post_json(
             "/api/bridge",
             {"method": "shell.runPowerShell", "params": {"script": "Write-Output 'FormetcoOK'"}},

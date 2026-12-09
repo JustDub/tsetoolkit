@@ -36,6 +36,7 @@ Write-Host "[3/4] Compiling portable single-file Windows EXE with PyInstaller...
     --add-data "assets\app.png;assets" `
     --collect-submodules "webview" `
     --collect-data "webview" `
+    --collect-submodules "serial" `
     --collect-all "pythonnet" `
     --collect-all "clr_loader" `
     "app.py"

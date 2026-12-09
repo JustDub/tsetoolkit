@@ -1,0 +1,666 @@
+/**
+ * Sports Console Serial Protocol Decoders & Protocol-Accurate Live Simulator
+ */
+window.ScoreboardParsers = (function () {
+  "use strict";
+
+  const SYN = 0x16;
+  const SOH = 0x01;
+  const STX = 0x02;
+  const ETX = 0x03;
+  const EOT = 0x04;
+  const ETB = 0x17;
+  const CR = 0x0d;
+  const LF = 0x0a;
+  const OES_START = 0x80;
+
+  function bytesToAscii(bytes) {
+    let out = "";
+    for (let i = 0; i < bytes.length; i++) {
+      const b = bytes[i];
+      out += b >= 32 && b <= 126 ? String.fromCharCode(b) : ".";
+    }
+    return out;
+  }
+
+  function asciiToBytes(str) {
+    const arr = new Uint8Array(str.length);
+    for (let i = 0; i < str.length; i++) {
+      arr[i] = str.charCodeAt(i) & 0xff;
+    }
+    return arr;
+  }
+
+  function padRight(val, len) {
+    const s = String(val ?? "");
+    return s.length >= len ? s.slice(0, len) : s + " ".repeat(len - s.length);
+  }
+
+  function padLeft(val, len) {
+    const s = String(val ?? "");
+    return s.length >= len ? s.slice(-len) : " ".repeat(len - s.length) + s;
+  }
+
+  function calcDaktronicsChecksum(bytes) {
+    let sum = 0;
+    for (let i = 0; i < bytes.length; i++) {
+      sum = (sum + bytes[i]) & 0xff;
+    }
+    return sum.toString(16).toUpperCase().padStart(2, "0");
+  }
+
+  function normalizeFieldValue(key, raw) {
+    const trimmed = String(raw ?? "").trim();
+    if (!trimmed) return "";
+
+    if (key === "horn" || key === "homeBonus" || key === "guestBonus") {
+      const u = trimmed.toUpperCase();
+      return u === "1" || u === "Y" || u === "T" || u === "H" || u === "B" || u === "*" || u === "ON" || u === "TRUE";
+    }
+    if (key === "possession" || key === "serve") {
+      const u = trimmed.toUpperCase();
+      if (u === "H" || u === "<" || u === "L" || u === "1") return "H";
+      if (u === "G" || u === ">" || u === "R" || u === "2" || u === "V") return "G";
+      return "";
+    }
+    if (key === "inningHalf") {
+      const u = trimmed.toUpperCase();
+      if (u.startsWith("T") || u === "^" || u === "1") return "T";
+      if (u.startsWith("B") || u === "V" || u === "2") return "B";
+      return "";
+    }
+    return trimmed;
+  }
+
+  function extractByOffsetMap(bufferText, offsetMap) {
+    const fields = {};
+    Object.entries(offsetMap).forEach(([key, spec]) => {
+      const off = Number(spec.offset) || 0;
+      const len = Number(spec.length) || 0;
+      if (len <= 0 || off < 0) return;
+      if (off < bufferText.length) {
+        const slice = bufferText.slice(off, off + len);
+        fields[key] = normalizeFieldValue(key, slice);
+      }
+    });
+    return fields;
+  }
+
+  const KEY_ALIASES = {
+    clock: "mainClock",
+    mainclock: "mainClock",
+    time: "mainClock",
+    gameclock: "mainClock",
+    playclock: "playClock",
+    shotclock: "shotClock",
+    shot: "shotClock",
+    qtr: "period",
+    quarter: "period",
+    period: "period",
+    half: "period",
+    set: "period",
+    home: "homeScore",
+    homescore: "homeScore",
+    homeruns: "homeScore",
+    guest: "guestScore",
+    visitor: "guestScore",
+    away: "guestScore",
+    guestscore: "guestScore",
+    guestruns: "guestScore",
+    homefouls: "homeFouls",
+    hfouls: "homeFouls",
+    guestfouls: "guestFouls",
+    gfouls: "guestFouls",
+    hometol: "homeTimeouts",
+    htol: "homeTimeouts",
+    hometimeouts: "homeTimeouts",
+    guesttol: "guestTimeouts",
+    gtol: "guestTimeouts",
+    guesttimeouts: "guestTimeouts",
+    poss: "possession",
+    possession: "possession",
+    homebonus: "homeBonus",
+    hbonus: "homeBonus",
+    guestbonus: "guestBonus",
+    gbonus: "guestBonus",
+    down: "down",
+    togo: "toGo",
+    ydstogo: "toGo",
+    distance: "toGo",
+    ballon: "ballOn",
+    yardline: "ballOn",
+    inning: "inning",
+    inn: "inning",
+    halfinning: "inningHalf",
+    inninghalf: "inningHalf",
+    topbot: "inningHalf",
+    balls: "balls",
+    ball: "balls",
+    strikes: "strikes",
+    strike: "strikes",
+    outs: "outs",
+    out: "outs",
+    homehits: "homeHits",
+    hhits: "homeHits",
+    guesthits: "guestHits",
+    ghits: "guestHits",
+    homeerrors: "homeErrors",
+    herrors: "homeErrors",
+    guesterrors: "guestErrors",
+    gerrors: "guestErrors",
+    atbat: "atBat",
+    batter: "atBat",
+    pitchcount: "pitchCount",
+    pitches: "pitchCount",
+    homeshots: "homeShots",
+    hshots: "homeShots",
+    guestshots: "guestShots",
+    gshots: "guestShots",
+    homesaves: "homeSaves",
+    guestsaves: "guestSaves",
+    homecorners: "homeCorners",
+    guestcorners: "guestCorners",
+    homesets: "homeSets",
+    guestsets: "guestSets",
+    serve: "serve",
+    horn: "horn",
+    hpen1p: "homePen1Player",
+    hpen1t: "homePen1Time",
+    hpen2p: "homePen2Player",
+    hpen2t: "homePen2Time",
+    gpen1p: "guestPen1Player",
+    gpen1t: "guestPen1Time",
+    gpen2p: "guestPen2Player",
+    gpen2t: "guestPen2Time",
+  };
+
+  function tryParseKeyValueOrJson(text) {
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+      try {
+        const obj = JSON.parse(trimmed);
+        const mapped = {};
+        Object.entries(obj).forEach(([k, v]) => {
+          const canon = KEY_ALIASES[k.toLowerCase().replace(/[^a-z0-9]/g, "")] || k;
+          mapped[canon] = normalizeFieldValue(canon, v);
+        });
+        return Object.keys(mapped).length ? mapped : null;
+      } catch {
+        return null;
+      }
+    }
+
+    if (trimmed.includes("=")) {
+      const mapped = {};
+      const parts = trimmed.split(/[,;|\s]+/);
+      parts.forEach((part) => {
+        const eq = part.indexOf("=");
+        if (eq <= 0) return;
+        const rawKey = part.slice(0, eq).toLowerCase().replace(/[^a-z0-9]/g, "");
+        const rawVal = part.slice(eq + 1);
+        const canon = KEY_ALIASES[rawKey];
+        if (canon) {
+          mapped[canon] = normalizeFieldValue(canon, rawVal);
+        }
+      });
+      if (Object.keys(mapped).length > 0) return mapped;
+    }
+
+    return null;
+  }
+
+  class SerialProtocolEngine {
+    constructor(protocol, offsetMap) {
+      this.protocol = protocol;
+      this.offsetMap = offsetMap || {};
+      this.rxBuffer = [];
+      // 512-byte virtual RTD buffer filled with spaces for Daktronics incremental updates
+      this.rtdBuffer = new Array(512).fill(" ");
+      this.state = {};
+    }
+
+    configure(protocol, offsetMap) {
+      this.protocol = protocol;
+      this.offsetMap = offsetMap || {};
+      this.rxBuffer = [];
+      this.rtdBuffer = new Array(512).fill(" ");
+      this.state = {};
+    }
+
+    updateOffsets(offsetMap) {
+      this.offsetMap = offsetMap || {};
+      if (this.protocol === "daktronics_rtd") {
+        const extracted = extractByOffsetMap(this.rtdBuffer.join(""), this.offsetMap);
+        Object.assign(this.state, extracted);
+      }
+    }
+
+    reset() {
+      this.rxBuffer = [];
+      this.rtdBuffer = new Array(512).fill(" ");
+      this.state = {};
+    }
+
+    feed(uint8Bytes) {
+      for (let i = 0; i < uint8Bytes.length; i++) {
+        this.rxBuffer.push(uint8Bytes[i]);
+      }
+      // Prevent unbounded memory growth on unframed noise
+      if (this.rxBuffer.length > 16384) {
+        this.rxBuffer = this.rxBuffer.slice(-4096);
+      }
+
+      if (this.protocol === "daktronics_rtd") return this._extractDaktronics();
+      if (this.protocol === "oes_std") return this._extractOes();
+      if (this.protocol === "stx_etx") return this._extractStxEtx();
+      return this._extractGeneric();
+    }
+
+    _extractDaktronics() {
+      const packets = [];
+      while (true) {
+        const sohIdx = this.rxBuffer.indexOf(SOH);
+        if (sohIdx === -1) {
+          if (this.rxBuffer.length > 64) this.rxBuffer = this.rxBuffer.slice(-16);
+          break;
+        }
+        const etbIdx = this.rxBuffer.indexOf(ETB, sohIdx + 1);
+        if (etbIdx === -1) {
+          if (sohIdx > 0) this.rxBuffer = this.rxBuffer.slice(sohIdx);
+          break;
+        }
+
+        const startIdx = sohIdx > 0 && this.rxBuffer[sohIdx - 1] === SYN ? sohIdx - 1 : sohIdx;
+        const rawFrame = this.rxBuffer.slice(startIdx, etbIdx + 1);
+        this.rxBuffer = this.rxBuffer.slice(etbIdx + 1);
+
+        const relSoh = rawFrame.indexOf(SOH);
+        const relStx = rawFrame.indexOf(STX, relSoh + 1);
+        const relEot = rawFrame.indexOf(EOT, relStx + 1);
+        if (relStx === -1 || relEot === -1) continue;
+
+        const headerBytes = rawFrame.slice(relSoh + 1, relStx);
+        const payloadBytes = rawFrame.slice(relStx + 1, relEot);
+        const chkRegion = rawFrame.slice(relEot + 1, rawFrame.length - 1);
+        const headerStr = bytesToAscii(headerBytes);
+        const payloadStr = bytesToAscii(payloadBytes);
+
+        // Verify Daktronics RTD checksum over SOH..EOT inclusive
+        let checksumOk = null;
+        if (chkRegion.length >= 2) {
+          const expected = calcDaktronicsChecksum(rawFrame.slice(relSoh, relEot + 1));
+          const actual = bytesToAscii(chkRegion.slice(0, 2)).toUpperCase();
+          checksumOk = expected === actual;
+        }
+
+        // Parse 4-digit RTD buffer write offset from header (e.g. "0042100000" -> offset 0, "0042100107" -> offset 107)
+        let writeOffset = 0;
+        const offMatch = headerStr.match(/004210(\d{4})/) || headerStr.match(/(\d{4})$/);
+        if (offMatch) {
+          writeOffset = Math.max(0, Math.min(480, parseInt(offMatch[1], 10)));
+        }
+
+        for (let i = 0; i < payloadStr.length; i++) {
+          if (writeOffset + i < this.rtdBuffer.length) {
+            this.rtdBuffer[writeOffset + i] = payloadStr[i];
+          }
+        }
+
+        const extracted = extractByOffsetMap(this.rtdBuffer.join(""), this.offsetMap);
+        Object.assign(this.state, extracted);
+
+        packets.push({
+          rawBytes: new Uint8Array(rawFrame),
+          payloadAscii: payloadStr,
+          checksumOk,
+          meta: `RTD Offset ${writeOffset} (${payloadStr.length}B)`,
+          fields: { ...this.state },
+        });
+      }
+      return packets;
+    }
+
+    _extractOes() {
+      const packets = [];
+      while (true) {
+        const startIdx = this.rxBuffer.indexOf(OES_START);
+        if (startIdx === -1) {
+          // Fallback: if console sends CR/LF ASCII lines without 0x80
+          const crIdx = this.rxBuffer.indexOf(CR);
+          if (crIdx !== -1 && crIdx > 4) {
+            const rawLine = this.rxBuffer.slice(0, crIdx + 1);
+            this.rxBuffer = this.rxBuffer.slice(crIdx + 1);
+            const ascii = bytesToAscii(rawLine.slice(0, -1));
+            const fields = tryParseKeyValueOrJson(ascii) || extractByOffsetMap(ascii, this.offsetMap);
+            Object.assign(this.state, fields);
+            packets.push({
+              rawBytes: new Uint8Array(rawLine),
+              payloadAscii: ascii,
+              checksumOk: null,
+              meta: `OES Line (${rawLine.length}B)`,
+              fields: { ...this.state },
+            });
+            continue;
+          }
+          break;
+        }
+        const crIdx = this.rxBuffer.indexOf(CR, startIdx + 1);
+        if (crIdx === -1) {
+          if (startIdx > 0) this.rxBuffer = this.rxBuffer.slice(startIdx);
+          break;
+        }
+        const rawFrame = this.rxBuffer.slice(startIdx, crIdx + 1);
+        this.rxBuffer = this.rxBuffer.slice(crIdx + 1);
+
+        // Skip 0x80 start byte (and optional 1-byte sport code if 2nd byte is control/letter prefix like 0x01)
+        let payloadStart = 1;
+        if (rawFrame.length > 3 && rawFrame[1] < 32) payloadStart = 2;
+        const payloadBytes = rawFrame.slice(payloadStart, -1);
+        const payloadStr = bytesToAscii(payloadBytes);
+
+        const extracted = tryParseKeyValueOrJson(payloadStr) || extractByOffsetMap(payloadStr, this.offsetMap);
+        Object.assign(this.state, extracted);
+
+        packets.push({
+          rawBytes: new Uint8Array(rawFrame),
+          payloadAscii: payloadStr,
+          checksumOk: true,
+          meta: `OES Std (${payloadBytes.length}B)`,
+          fields: { ...this.state },
+        });
+      }
+      return packets;
+    }
+
+    _extractStxEtx() {
+      const packets = [];
+      while (true) {
+        const stxIdx = this.rxBuffer.indexOf(STX);
+        if (stxIdx === -1) {
+          // Also support CR/LF framed lines if a converter omits STX/ETX
+          const lfIdx = this.rxBuffer.indexOf(LF);
+          const crIdx = this.rxBuffer.indexOf(CR);
+          const endIdx = crIdx !== -1 && (lfIdx === -1 || crIdx < lfIdx) ? crIdx : lfIdx;
+          if (endIdx !== -1) {
+            const rawLine = this.rxBuffer.slice(0, endIdx + 1);
+            this.rxBuffer = this.rxBuffer.slice(endIdx + 1);
+            if (this.rxBuffer[0] === LF) this.rxBuffer.shift();
+            const ascii = bytesToAscii(rawLine).replace(/[\r\n.]+$/, "").trim();
+            if (ascii.length >= 4) {
+              const extracted = tryParseKeyValueOrJson(ascii) || extractByOffsetMap(ascii, this.offsetMap);
+              Object.assign(this.state, extracted);
+              packets.push({
+                rawBytes: new Uint8Array(rawLine),
+                payloadAscii: ascii,
+                checksumOk: null,
+                meta: `Line (${rawLine.length}B)`,
+                fields: { ...this.state },
+              });
+            }
+            continue;
+          }
+          break;
+        }
+
+        const etxIdx = this.rxBuffer.indexOf(ETX, stxIdx + 1);
+        const crIdx = this.rxBuffer.indexOf(CR, stxIdx + 1);
+        let endIdx = -1;
+        if (etxIdx !== -1 && (crIdx === -1 || etxIdx < crIdx)) endIdx = etxIdx;
+        else if (crIdx !== -1) endIdx = crIdx;
+
+        if (endIdx === -1) {
+          if (stxIdx > 0) this.rxBuffer = this.rxBuffer.slice(stxIdx);
+          break;
+        }
+
+        const rawFrame = this.rxBuffer.slice(stxIdx, endIdx + 1);
+        this.rxBuffer = this.rxBuffer.slice(endIdx + 1);
+
+        const payloadBytes = rawFrame.slice(1, -1);
+        const payloadStr = bytesToAscii(payloadBytes);
+        const extracted = tryParseKeyValueOrJson(payloadStr) || extractByOffsetMap(payloadStr, this.offsetMap);
+        Object.assign(this.state, extracted);
+
+        packets.push({
+          rawBytes: new Uint8Array(rawFrame),
+          payloadAscii: payloadStr,
+          checksumOk: true,
+          meta: `STX/ETX (${payloadBytes.length}B)`,
+          fields: { ...this.state },
+        });
+      }
+      return packets;
+    }
+
+    _extractGeneric() {
+      const packets = [];
+      if (this.rxBuffer.includes(STX) && this.rxBuffer.includes(ETX)) {
+        return this._extractStxEtx();
+      }
+      while (true) {
+        const lfIdx = this.rxBuffer.indexOf(LF);
+        const crIdx = this.rxBuffer.indexOf(CR);
+        const endIdx = lfIdx !== -1 ? lfIdx : crIdx;
+        if (endIdx === -1) break;
+        const rawLine = this.rxBuffer.slice(0, endIdx + 1);
+        this.rxBuffer = this.rxBuffer.slice(endIdx + 1);
+        const ascii = bytesToAscii(rawLine).trim();
+        if (!ascii) continue;
+        const extracted = tryParseKeyValueOrJson(ascii) || extractByOffsetMap(ascii, this.offsetMap);
+        Object.assign(this.state, extracted);
+        packets.push({
+          rawBytes: new Uint8Array(rawLine),
+          payloadAscii: ascii,
+          checksumOk: null,
+          meta: `ASCII (${rawLine.length}B)`,
+          fields: { ...this.state },
+        });
+      }
+      return packets;
+    }
+  }
+
+  /**
+   * Generates real wire-level serial bytes for the active Brand/Model/Sport so TSEs
+   * can test the entire parser + scoreboard + hex diff pipeline without a physical console.
+   */
+  class ProtocolSimulator {
+    constructor(protocol, sportId, offsetMap) {
+      this.protocol = protocol;
+      this.sportId = sportId;
+      this.offsetMap = offsetMap;
+      this.tickCount = 0;
+      this.clockSec = sportId === "football" ? 8 * 60 + 42 : sportId === "basketball" ? 6 * 60 + 18 : sportId === "soccer" ? 32 * 60 + 14 : 11 * 60 + 5;
+      this.shotSec = sportId === "football" ? 24 : 19;
+      this.homeScore = sportId === "basketball" ? 64 : sportId === "football" ? 21 : sportId === "baseball" ? 4 : 2;
+      this.guestScore = sportId === "basketball" ? 59 : sportId === "football" ? 17 : sportId === "baseball" ? 3 : 1;
+      this.period = sportId === "football" ? 3 : sportId === "basketball" ? 4 : sportId === "hockey" ? 2 : 2;
+      this.down = 2;
+      this.toGo = 7;
+      this.ballOn = 38;
+      this.poss = "H";
+      this.balls = 2;
+      this.strikes = 1;
+      this.outs = 1;
+      this.inning = 6;
+      this.inningHalf = "B";
+      this.pitchCount = 74;
+      this.penSec = 112;
+    }
+
+    _formatClock(totalSec) {
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
+      return `${String(m).padStart(2, " ")}:${String(s).padStart(2, "0")}`;
+    }
+
+    _nextGameState() {
+      this.tickCount++;
+      if (this.sportId === "soccer") {
+        this.clockSec = (this.clockSec + 1) % (90 * 60);
+      } else {
+        this.clockSec = this.clockSec > 0 ? this.clockSec - 1 : 12 * 60;
+      }
+
+      const maxShot = this.sportId === "football" ? 40 : 24;
+      this.shotSec = this.shotSec > 0 ? this.shotSec - 1 : maxShot;
+      if (this.penSec > 0) this.penSec--;
+      else this.penSec = 120;
+
+      const horn = this.shotSec === 0 || this.clockSec === 0 ? "1" : " ";
+
+      if (this.tickCount % 7 === 0) {
+        if (this.sportId === "football") {
+          this.down = (this.down % 4) + 1;
+          this.toGo = Math.max(1, 10 - (this.tickCount % 9));
+          this.ballOn = 20 + ((this.tickCount * 3) % 30);
+          if (this.tickCount % 21 === 0) {
+            this.homeScore += 7;
+            this.poss = this.poss === "H" ? "G" : "H";
+          }
+        } else if (this.sportId === "basketball") {
+          if (this.tickCount % 14 === 0) this.homeScore += 2;
+          else this.guestScore += 3;
+          this.poss = this.poss === "H" ? "G" : "H";
+        } else if (this.sportId === "baseball") {
+          this.pitchCount++;
+          this.balls = (this.balls + 1) % 4;
+          if (this.balls === 0) this.strikes = (this.strikes + 1) % 3;
+          if (this.tickCount % 21 === 0) {
+            this.outs = (this.outs + 1) % 3;
+            this.homeScore += 1;
+          }
+        } else if (this.sportId === "volleyball") {
+          this.homeScore = (this.homeScore + 1) % 26;
+          this.poss = this.poss === "H" ? "G" : "H";
+        } else if (this.tickCount % 21 === 0) {
+          this.homeScore += 1;
+        }
+      }
+
+      return {
+        mainClock: this._formatClock(this.clockSec),
+        playClock: String(this.shotSec).padStart(2, "0"),
+        shotClock: String(this.shotSec).padStart(2, "0"),
+        period: String(this.period),
+        homeScore: String(this.homeScore),
+        guestScore: String(this.guestScore),
+        homeFouls: "7",
+        guestFouls: "5",
+        homeTimeouts: "2",
+        guestTimeouts: "3",
+        possession: this.poss,
+        homeBonus: "1",
+        guestBonus: " ",
+        down: String(this.down),
+        toGo: String(this.toGo).padStart(2, " "),
+        ballOn: String(this.ballOn).padStart(2, " "),
+        inning: String(this.inning).padStart(2, " "),
+        inningHalf: this.inningHalf,
+        balls: String(this.balls),
+        strikes: String(this.strikes),
+        outs: String(this.outs),
+        homeHits: "8",
+        guestHits: "6",
+        homeErrors: "1",
+        guestErrors: "2",
+        atBat: "24",
+        pitchCount: String(this.pitchCount).padStart(3, " "),
+        homeShots: "14",
+        guestShots: "11",
+        homeSaves: "5",
+        guestSaves: "7",
+        homeCorners: "4",
+        guestCorners: "3",
+        homePen1Player: "19",
+        homePen1Time: `${Math.floor(this.penSec / 60)}:${String(this.penSec % 60).padStart(2, "0")}`,
+        homePen2Player: "  ",
+        homePen2Time: "    ",
+        guestPen1Player: "08",
+        guestPen1Time: "0:44",
+        guestPen2Player: "  ",
+        guestPen2Time: "    ",
+        homeSets: "2",
+        guestSets: "1",
+        serve: this.poss,
+        horn,
+      };
+    }
+
+    _buildFixedPayload(values, offsetMap) {
+      let maxLen = 0;
+      Object.values(offsetMap).forEach((spec) => {
+        maxLen = Math.max(maxLen, spec.offset + spec.length);
+      });
+      const chars = new Array(Math.max(maxLen, 16)).fill(" ");
+      Object.entries(offsetMap).forEach(([key, spec]) => {
+        const raw = values[key] ?? "";
+        const formatted = key.includes("Score") || key.includes("Count")
+          ? padLeft(raw, spec.length)
+          : padRight(raw, spec.length);
+        for (let i = 0; i < spec.length; i++) {
+          chars[spec.offset + i] = formatted[i] || " ";
+        }
+      });
+      return chars.join("");
+    }
+
+    nextFrameBytes() {
+      const values = this._nextGameState();
+
+      if (this.protocol === "daktronics_rtd") {
+        const fullPayload = this._buildFixedPayload(values, this.offsetMap);
+        const header = asciiToBytes("0042100000");
+        const payload = asciiToBytes(fullPayload);
+        const bodyForChk = new Uint8Array(1 + header.length + 1 + payload.length + 1);
+        let p = 0;
+        bodyForChk[p++] = SOH;
+        bodyForChk.set(header, p); p += header.length;
+        bodyForChk[p++] = STX;
+        bodyForChk.set(payload, p); p += payload.length;
+        bodyForChk[p++] = EOT;
+        const chk = asciiToBytes(calcDaktronicsChecksum(bodyForChk));
+
+        const frame = new Uint8Array(1 + bodyForChk.length + chk.length + 1);
+        frame[0] = SYN;
+        frame.set(bodyForChk, 1);
+        frame.set(chk, 1 + bodyForChk.length);
+        frame[frame.length - 1] = ETB;
+        return frame;
+      }
+
+      if (this.protocol === "oes_std") {
+        const payload = asciiToBytes(this._buildFixedPayload(values, this.offsetMap));
+        const frame = new Uint8Array(payload.length + 2);
+        frame[0] = OES_START;
+        frame.set(payload, 1);
+        frame[frame.length - 1] = CR;
+        return frame;
+      }
+
+      if (this.protocol === "generic_auto") {
+        const labels = window.ScoreboardProfiles.getFieldLabels(this.sportId);
+        const pairs = Object.keys(labels)
+          .map((k) => `${k}=${String(values[k] ?? "").trim()}`)
+          .join(",");
+        return asciiToBytes(pairs + "\r\n");
+      }
+
+      // Default STX..ETX fixed frame (Fair-Play, Nevco VSBI, Electro-Mech, Varsity)
+      const payload = asciiToBytes(this._buildFixedPayload(values, this.offsetMap));
+      const frame = new Uint8Array(payload.length + 2);
+      frame[0] = STX;
+      frame.set(payload, 1);
+      frame[frame.length - 1] = ETX;
+      return frame;
+    }
+  }
+
+  return {
+    SerialProtocolEngine,
+    ProtocolSimulator,
+    bytesToAscii,
+  };
+})();

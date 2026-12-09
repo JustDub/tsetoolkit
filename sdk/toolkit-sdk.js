@@ -155,6 +155,17 @@
         invoke("shell.launch", { target, args, ...options }),
       openInExplorer: (path) => invoke("shell.openInExplorer", { path }),
     },
+
+    /** USB-to-Serial COM Port Bridge (requires "serial" permission) */
+    serial: {
+      listPorts: async () => (await invoke("serial.listPorts")).ports,
+      open: (options) => invoke("serial.open", options),
+      read: (sessionId, options = {}) => invoke("serial.read", { sessionId, ...options }),
+      write: (sessionId, data, encoding = "utf-8") =>
+        invoke("serial.write", { sessionId, data, encoding }),
+      close: (sessionId) => invoke("serial.close", { sessionId }),
+      status: (sessionId) => invoke("serial.status", { sessionId }),
+    },
   };
 
   window.FormetcoToolkit = FormetcoToolkit;

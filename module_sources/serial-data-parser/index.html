@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Serial Data Parser</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="page">
+    <!-- Connection & Console Profile Bar -->
+    <section class="control-deck">
+      <div class="deck-row">
+        <div class="field col-port">
+          <label for="selPort">USB-to-Serial Adapter (COM Port)</label>
+          <div class="input-group">
+            <select id="selPort" class="select"></select>
+            <button id="btnRefreshPorts" class="btn btn-icon" title="Scan for USB-to-Serial adapters">↻</button>
+          </div>
+        </div>
+
+        <div class="field col-brand">
+          <label for="selBrand">Console Brand</label>
+          <select id="selBrand" class="select"></select>
+        </div>
+
+        <div class="field col-model">
+          <label for="selModel">Console Model</label>
+          <select id="selModel" class="select"></select>
+        </div>
+
+        <div class="field col-sport">
+          <label for="selSport">Sport</label>
+          <select id="selSport" class="select"></select>
+        </div>
+      </div>
+
+      <div class="deck-row">
+        <div class="field col-baud">
+          <label for="selBaud">Baud Rate</label>
+          <select id="selBaud" class="select">
+            <option value="1200">1200</option>
+            <option value="2400">2400</option>
+            <option value="4800">4800</option>
+            <option value="9600" selected>9600</option>
+            <option value="19200">19200</option>
+            <option value="38400">38400</option>
+            <option value="57600">57600</option>
+            <option value="115200">115200</option>
+          </select>
+        </div>
+
+        <div class="field col-bits">
+          <label for="selDataBits">Bits</label>
+          <select id="selDataBits" class="select">
+            <option value="8" selected>8</option>
+            <option value="7">7</option>
+          </select>
+        </div>
+
+        <div class="field col-parity">
+          <label for="selParity">Parity</label>
+          <select id="selParity" class="select">
+            <option value="N" selected>None (N)</option>
+            <option value="E">Even (E)</option>
+            <option value="O">Odd (O)</option>
+          </select>
+        </div>
+
+        <div class="field col-stop">
+          <label for="selStopBits">Stop</label>
+          <select id="selStopBits" class="select">
+            <option value="1" selected>1</option>
+            <option value="2">2</option>
+          </select>
+        </div>
+
+        <div class="col-actions">
+          <button id="btnResetBoard" class="btn" title="Clear current scoreboard values">Reset Board</button>
+          <button id="btnSimulate" class="btn" title="Feed simulated serial frames through the selected protocol parser">Simulate Feed</button>
+          <button id="btnConnect" class="btn btn-primary">Connect COM Port</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live LED Stadium Scoreboard -->
+    <section class="scoreboard-cabinet">
+      <div class="sb-bezel-top">
+        <div class="sb-identity">
+          <span class="sb-brand-tag">FORMETCO LIVE PARSER</span>
+          <span class="sb-profile-label" id="sbProfileLabel">—</span>
+        </div>
+
+        <div class="sb-telemetry">
+          <span class="horn-lamp" id="hornLamp">● HORN</span>
+          <span class="signal-pill" id="signalPill">
+            <span class="signal-dot"></span>
+            <span id="signalText">Disconnected</span>
+          </span>
+          <span id="statFrames">0 frames</span>
+          <span id="statBytes">0 B</span>
+          <span id="statChecksum">CHK: —</span>
+        </div>
+      </div>
+
+      <!-- Dynamic Sport-Adaptive LED Scoreboard Face -->
+      <div class="sb-face" id="scoreboardFace"></div>
+    </section>
+
+    <!-- Diagnostics Drawer (Parsed Fields / Raw Serial Hex+Diff / Protocol & Offset Map) -->
+    <section class="diag-panel">
+      <div class="diag-tabs">
+        <div class="diag-tab-buttons">
+          <button class="diag-tab active" data-diag-tab="fields">Parsed Fields</button>
+          <button class="diag-tab" data-diag-tab="raw">Raw Serial Monitor (Hex / ASCII Diff)</button>
+          <button class="diag-tab" data-diag-tab="offsets">Protocol &amp; Offset Map</button>
+        </div>
+        <div class="diag-toolbar">
+          <button id="btnPauseLog" class="btn btn-sm">Pause Log</button>
+          <button id="btnClearLog" class="btn btn-sm">Clear Log</button>
+          <button id="btnCopyFrame" class="btn btn-sm">Copy Last Frame</button>
+          <button id="btnExportLog" class="btn btn-sm">Export Capture</button>
+        </div>
+      </div>
+
+      <div class="diag-body">
+        <div class="diag-pane active" id="pane-fields">
+          <div class="fields-grid" id="parsedFieldsGrid"></div>
+        </div>
+
+        <div class="diag-pane" id="pane-raw">
+          <div class="monitor-log" id="rawMonitorLog">
+            <div style="color:#666e7d;">Waiting for incoming serial frames... Connect a USB-to-Serial adapter or click <strong>Simulate Feed</strong> to test.</div>
+          </div>
+        </div>
+
+        <div class="diag-pane" id="pane-offsets">
+          <div class="proto-note" id="protocolNote"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span style="font-size:12px;color:#9aa2b1;">Adjust byte offsets below if a custom console insert shifts field positions (saved automatically per Brand + Model + Sport).</span>
+            <button id="btnResetOffsets" class="btn btn-sm">Reset Default Offsets</button>
+          </div>
+          <table class="offset-table">
+            <thead>
+              <tr>
+                <th>Field</th>
+                <th>Byte Offset</th>
+                <th>Length</th>
+                <th>Live Extracted Value</th>
+              </tr>
+            </thead>
+            <tbody id="offsetTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="profiles.js"></script>
+  <script src="parsers.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

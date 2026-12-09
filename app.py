@@ -81,7 +81,8 @@ def main() -> int:
     bridge.attach_window(window)
 
     def _on_closed() -> None:
-        logger.info("Window closed, shutting down local server.")
+        logger.info("Window closed, shutting down local server and closing serial ports.")
+        bridge.close_resources()
         server.stop()
 
     window.events.closed += _on_closed
@@ -97,6 +98,7 @@ def main() -> int:
             icon=str(icon_file) if icon_file.is_file() else None,
         )
     finally:
+        bridge.close_resources()
         server.stop()
     return 0
 

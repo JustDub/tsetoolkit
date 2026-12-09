@@ -22,6 +22,7 @@ from core import APP_NAME, APP_VERSION, SDK_VERSION
 from core.config import ConfigStore, ModuleStorage
 from core.module_manager import ModuleManager
 from core.paths import AppPaths
+from core.serial_bridge import SerialManager
 
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -113,7 +114,11 @@ class NativeBridge:
         self._config = config
         self._storage = storage
         self._modules = modules
+        self._serial = SerialManager()
         self._window: Any = None
+
+    def close_resources(self) -> None:
+        self._serial.close_all()
 
     def attach_window(self, window: Any) -> None:
         self._window = window
@@ -164,6 +169,13 @@ class NativeBridge:
             "shell.runCommand": self._shell_run_command,
             "shell.launch": self._shell_launch,
             "shell.openInExplorer": self._shell_open_in_explorer,
+            # USB-to-Serial COM ports
+            "serial.listPorts": self._serial_list_ports,
+            "serial.open": self._serial_open,
+            "serial.read": self._serial_read,
+            "serial.write": self._serial_write,
+            "serial.close": self._serial_close,
+            "serial.status": self._serial_status,
         }
         handler = handlers.get(method)
         if handler is None:
@@ -735,3 +747,29 @@ class NativeBridge:
         else:
             os.startfile(str(path))  # type: ignore[attr-defined]
         return {"ok": True}
+
+    # --- USB-to-Serial COM Ports ---
+
+    def _serial_list_ports(self, module_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_perm(module_id, "serial")
+        return {"ports": self._serial.list_ports()}
+
+    def _serial_open(self, module_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_perm(module_id, "serial")
+        return self._serial.open(module_id, params)
+
+    def _serial_read(self, module_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_perm(module_id, "serial")
+        return self._serial.read(module_id, params)
+
+    def _serial_write(self, module_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_perm(module_id, "serial")
+        return self._serial.write(module_id, params)
+
+    def _serial_close(self, module_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_perm(module_id, "serial")
+        return self._serial.close(module_id, params)
+
+    def _serial_status(self, module_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_perm(module_id, "serial")
+        return self._serial.status(module_id, params)

@@ -18,7 +18,7 @@ from core.paths import AppPaths
 
 
 MODULE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-VALID_PERMISSIONS = frozenset({"storage", "clipboard", "network", "files", "shell", "launch"})
+VALID_PERMISSIONS = frozenset({"storage", "clipboard", "network", "files", "shell", "launch", "serial"})
 DEFAULT_PERMISSIONS = ("storage", "clipboard")
 IMAGE_EXTENSIONS = frozenset({".png", ".svg", ".jpg", ".jpeg", ".webp", ".ico", ".gif"})
 

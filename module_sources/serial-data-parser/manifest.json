@@ -1,0 +1,13 @@
+{
+  "id": "serial-data-parser",
+  "name": "Serial Data Parser",
+  "version": "1.0.0",
+  "description": "Connect to a USB-to-Serial adapter and parse live scoreboard data from major sports consoles onto an interactive LED scoreboard.",
+  "category": "Sports & Diagnostics",
+  "author": "Formetco TSE",
+  "icon": "monitor",
+  "entry": "index.html",
+  "minToolkitVersion": "1.0.0",
+  "tags": ["serial", "com", "rs232", "rs485", "scoreboard", "daktronics", "fair-play", "oes", "nevco", "electro-mech", "varsity", "rtd"],
+  "permissions": ["serial", "storage", "clipboard", "files"]
+}
