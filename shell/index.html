@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Formetco TSE Toolkit</title>
+  <link rel="stylesheet" href="/shell/css/shell.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header & Multi-Tab Workspace Strip -->
+    <header class="topbar">
+      <div class="brand" id="btnHomeBrand" title="Return to Base Page">
+        <div class="brand-mark">FT</div>
+        <div class="brand-text">
+          <span class="brand-title">Formetco TSE</span>
+          <span class="brand-sub">Toolkit</span>
+        </div>
+      </div>
+
+      <div class="topbar-divider"></div>
+
+      <nav class="tab-strip" id="tabStrip" aria-label="Open tools"></nav>
+
+      <div class="topbar-actions">
+        <button class="btn btn-primary" id="btnImportTop" title="Import a .zip or .ftmod module">
+          <span data-icon="upload"></span>
+          <span>Import Module</span>
+        </button>
+        <button class="btn" id="btnSyncTop" title="Sync modules from GitHub, network drive, or URL">
+          <span data-icon="cloud"></span>
+          <span>Sync</span>
+          <span class="sync-badge" id="syncBadge" style="display:none;">0</span>
+        </button>
+        <button class="btn btn-icon" id="btnManageTop" title="Manage installed modules">
+          <span data-icon="sliders"></span>
+        </button>
+        <button class="btn btn-icon" id="btnRefreshTop" title="Rescan modules/ folder">
+          <span data-icon="refresh"></span>
+        </button>
+        <button class="btn btn-icon" id="btnGuideTop" title="Module Developer Guide & SDK">
+          <span data-icon="book"></span>
+        </button>
+        <button class="btn btn-icon" id="btnThemeTop" title="Toggle Dark / Light theme">
+          <span id="themeIconSlot"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Base Page (Launcher) -->
+      <section class="home-view" id="homeView">
+        <div class="home-inner">
+          <div class="hero">
+            <div>
+              <h1 class="hero-title">Formetco TSE Toolkit</h1>
+              <p class="hero-sub">
+                Modular portable engineering workspace — add, update, or share tools without rebuilding the app.
+              </p>
+              <div class="hero-meta" id="heroMeta"></div>
+            </div>
+            <div class="hero-actions">
+              <button class="btn" id="btnImportFolderHero">
+                <span data-icon="folder"></span>
+                <span>Import Folder</span>
+              </button>
+              <button class="btn" id="btnOpenModulesDirHero">
+                <span data-icon="folder-open"></span>
+                <span>Open modules/</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="moduleErrorBanner" class="alert-banner" style="display:none;"></div>
+
+          <div class="toolbar" id="launcherToolbar" style="display:none;">
+            <div class="search-box">
+              <span data-icon="search"></span>
+              <input
+                type="search"
+                class="search-input"
+                id="searchInput"
+                placeholder="Search tools by name, tag, or description..."
+                autocomplete="off"
+              />
+            </div>
+            <div class="category-pills" id="categoryPills"></div>
+            <div class="view-toggle" role="group" aria-label="View layout">
+              <button id="btnViewGrid" title="Grid view"><span data-icon="grid"></span></button>
+              <button id="btnViewList" title="List view"><span data-icon="list"></span></button>
+            </div>
+          </div>
+
+          <div id="launcherContent"></div>
+        </div>
+      </section>
+
+      <!-- Active Module Iframes -->
+      <section class="module-frames" id="moduleFrames"></section>
+    </main>
+
+    <!-- Status Bar -->
+    <footer class="statusbar">
+      <div class="statusbar-left">
+        <span><span class="status-dot"></span><span id="statusReadyText">Portable Core Ready</span></span>
+        <span id="statusModuleCount">0 modules</span>
+      </div>
+      <div class="statusbar-right">
+        <span id="statusPath" class="muted"></span>
+        <span id="statusVersion">v1.0.0</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Drag & Drop Module Archive Overlay -->
+  <div class="drop-overlay" id="dropOverlay">
+    <div class="drop-box">
+      <div style="color:var(--brand-blue-hover)" data-icon="upload" data-icon-size="40"></div>
+      <h2>Drop Module Archive to Install</h2>
+      <p>Supports <code>.zip</code> and <code>.ftmod</code> Formetco Toolkit module packages.</p>
+    </div>
+  </div>
+
+  <!-- Module Manager Modal -->
+  <div class="modal-backdrop" id="modalManage">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title"><span data-icon="sliders"></span> Module Manager</h2>
+        <button class="btn btn-ghost btn-icon" data-close-modal="modalManage">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body" id="manageModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Sync & Sources Modal -->
+  <div class="modal-backdrop" id="modalSync">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title"><span data-icon="cloud"></span> Module Sync &amp; Sources</h2>
+        <button class="btn btn-ghost btn-icon" data-close-modal="modalSync">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-tabs">
+        <button class="modal-tab active" data-sync-tab="available">Available &amp; Updates</button>
+        <button class="modal-tab" data-sync-tab="sources">Sync Sources</button>
+      </div>
+      <div class="modal-body" id="syncModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Developer Guide / SDK Reference Modal -->
+  <div class="modal-backdrop" id="modalGuide">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title"><span data-icon="book"></span> Module Developer Guide &amp; SDK</h2>
+        <button class="btn btn-ghost btn-icon" data-close-modal="modalGuide">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body" id="guideModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/shell/js/icons.js"></script>
+  <script src="/shell/js/shell.js"></script>
+</body>
+</html>

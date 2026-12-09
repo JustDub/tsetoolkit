@@ -1,0 +1,120 @@
+/* Formetco TSE Toolkit — Optional Shared Module Theme (v1.0.0)
+ * Modules can include `<link rel="stylesheet" href="/sdk/toolkit-theme.css">`
+ * to automatically match the toolkit's Dark & Light themes and UI components.
+ */
+
+:root,
+[data-theme="dark"] {
+  --ft-bg: #0d1117;
+  --ft-surface: #151b24;
+  --ft-surface-2: #1c2431;
+  --ft-border: #2a3446;
+  --ft-text: #edf2f7;
+  --ft-text-muted: #94a3b8;
+  --ft-accent: #2563eb;
+  --ft-accent-hover: #3b82f6;
+  --ft-brand-red: #dc2626;
+  --ft-success: #16a34a;
+  --ft-warning: #d97706;
+  --ft-danger: #ef4444;
+  --ft-radius: 10px;
+  --ft-font: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  --ft-mono: "Cascadia Code", Consolas, "Courier New", monospace;
+}
+
+[data-theme="light"] {
+  --ft-bg: #f4f6f9;
+  --ft-surface: #ffffff;
+  --ft-surface-2: #eef2f6;
+  --ft-border: #d5dde8;
+  --ft-text: #0f172a;
+  --ft-text-muted: #526075;
+  --ft-accent: #1d4ed8;
+  --ft-accent-hover: #2563eb;
+  --ft-brand-red: #dc2626;
+  --ft-success: #15803d;
+  --ft-warning: #b45309;
+  --ft-danger: #dc2626;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 20px 24px;
+  background: var(--ft-bg);
+  color: var(--ft-text);
+  font-family: var(--ft-font);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.ft-card {
+  background: var(--ft-surface);
+  border: 1px solid var(--ft-border);
+  border-radius: var(--ft-radius);
+  padding: 18px;
+}
+
+.ft-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--ft-border);
+  background: var(--ft-surface-2);
+  color: var(--ft-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ft-btn:hover {
+  border-color: var(--ft-accent);
+}
+
+.ft-btn-primary {
+  background: var(--ft-accent);
+  border-color: var(--ft-accent);
+  color: #fff;
+}
+
+.ft-btn-primary:hover {
+  background: var(--ft-accent-hover);
+}
+
+.ft-input,
+.ft-select,
+.ft-textarea {
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--ft-border);
+  background: var(--ft-bg);
+  color: var(--ft-text);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.ft-input:focus,
+.ft-select:focus,
+.ft-textarea:focus {
+  outline: none;
+  border-color: var(--ft-accent);
+}
+
+.ft-pre {
+  background: var(--ft-bg);
+  border: 1px solid var(--ft-border);
+  border-radius: 8px;
+  padding: 12px;
+  font-family: var(--ft-mono);
+  font-size: 12.5px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
