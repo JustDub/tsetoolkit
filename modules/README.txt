@@ -1,8 +1,9 @@
-Formetco TSE Toolkit — Drop-In Modules Folder
-=============================================
+Formetco TSE Toolkit — Installed Modules Folder
+================================================
 
-Place any toolkit module folder here (containing a manifest.json and index.html),
-or use the "Import Module" button / drag-and-drop a .zip or .ftmod file directly
-onto the Formetco TSE Toolkit window.
+Installed modules are managed automatically by the Formetco TSE Toolkit
+through the official GitHub repository:
 
-Then click Refresh in the toolkit to load newly added folders immediately.
+    https://github.com/JustDub/tsetoolkit
+
+Open the toolkit and click "Sync Modules" to install or update tools.

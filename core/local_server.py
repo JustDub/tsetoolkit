@@ -272,7 +272,7 @@ class ToolkitLocalServer:
                         return
 
                     self._send_json({"ok": False, "error": "Endpoint not found."}, HTTPStatus.NOT_FOUND)
-                except PermissionDeniedError as exc:
+                except (PermissionDeniedError, PermissionError) as exc:
                     self._send_json({"ok": False, "error": str(exc), "code": "PERMISSION_DENIED"}, HTTPStatus.FORBIDDEN)
                 except ValueError as exc:
                     self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
@@ -331,53 +331,21 @@ class ToolkitLocalServer:
                     self._send_json({"ok": True, "result": {"recentModules": recent}})
                     return
 
-                if action == "modules/import-bytes":
-                    raw = self._read_body()
-                    res = server_ref.modules.import_zip_bytes(raw, overwrite=True)
-                    self._send_json({"ok": True, "result": res})
-                    return
-
-                if action == "modules/import-dialog-zip":
-                    paths = server_ref.bridge.open_file_dialog_native(
-                        title="Import Formetco Toolkit Module (.zip / .ftmod)",
-                        file_types=("Toolkit Modules (*.zip;*.ftmod)", "All files (*.*)"),
-                        allow_multiple=True,
+                if action in (
+                    "modules/import-bytes",
+                    "modules/import-dialog-zip",
+                    "modules/import-dialog-folder",
+                    "sync/sources/upsert",
+                    "sync/sources/delete",
+                    "sync/sources/browse-folder",
+                ):
+                    try:
+                        self._read_body()
+                    except Exception:
+                        pass
+                    raise PermissionError(
+                        "Manual module imports and custom sync sources are disabled. Modules can only be installed from https://github.com/JustDub/tsetoolkit."
                     )
-                    if not paths:
-                        self._send_json({"ok": True, "result": {"canceled": True, "imported": []}})
-                        return
-                    imported = []
-                    for p in paths:
-                        imported.append(server_ref.modules.import_zip_file(p, overwrite=True))
-                    self._send_json({"ok": True, "result": {"canceled": False, "imported": imported}})
-                    return
-
-                if action == "modules/import-dialog-folder":
-                    folder = server_ref.bridge.open_folder_dialog_native()
-                    if not folder:
-                        self._send_json({"ok": True, "result": {"canceled": True}})
-                        return
-                    res = server_ref.modules.import_folder(folder, overwrite=True)
-                    self._send_json({"ok": True, "result": {"canceled": False, "imported": [res]}})
-                    return
-
-                if action == "modules/export-dialog":
-                    body = self._read_json()
-                    mod_id = str(body.get("id") or "")
-                    mod = server_ref.modules.get_module(mod_id)
-                    if not mod:
-                        raise ValueError(f"Module '{mod_id}' not found.")
-                    default_name = f"{mod_id}-v{mod['version']}.zip"
-                    dest = server_ref.bridge.save_file_dialog_native(
-                        default_name=default_name,
-                        file_types=("Toolkit Module Archive (*.zip)", "Formetco Module (*.ftmod)"),
-                    )
-                    if not dest:
-                        self._send_json({"ok": True, "result": {"canceled": True}})
-                        return
-                    out = server_ref.modules.export_module_zip(mod_id, dest)
-                    self._send_json({"ok": True, "result": {"canceled": False, "path": str(out)}})
-                    return
 
                 if action == "modules/uninstall":
                     body = self._read_json()
@@ -397,33 +365,14 @@ class ToolkitLocalServer:
                     self._send_json({"ok": True, "result": {"path": str(target)}})
                     return
 
-                # --- Sync Sources & Sync Actions ---
+                # --- Official GitHub Sync Actions ---
 
                 if action == "sync/sources/list":
                     self._send_json({"ok": True, "result": server_ref.config.list_sync_sources()})
                     return
 
-                if action == "sync/sources/upsert":
-                    body = self._read_json()
-                    saved = server_ref.config.upsert_sync_source(body)
-                    self._send_json({"ok": True, "result": saved})
-                    return
-
-                if action == "sync/sources/delete":
-                    body = self._read_json()
-                    remaining = server_ref.config.delete_sync_source(str(body.get("id") or ""))
-                    self._send_json({"ok": True, "result": remaining})
-                    return
-
-                if action == "sync/sources/browse-folder":
-                    folder = server_ref.bridge.open_folder_dialog_native()
-                    self._send_json({"ok": True, "result": {"canceled": folder is None, "path": folder}})
-                    return
-
                 if action == "sync/check":
-                    body = self._read_json()
-                    source_id = body.get("sourceId")
-                    res = server_ref.sync.check_all_sources(source_id=source_id)
+                    res = server_ref.sync.check_all_sources()
                     self._send_json({"ok": True, "result": res})
                     return
 

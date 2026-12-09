@@ -24,16 +24,16 @@ Formetco-TSE-Toolkit-Portable/
 
 ---
 
-## 2. How to Add a Module
+## 2. How Modules Are Installed & Updated
 
-Teammates can add or update modules in **4 ways**:
+To keep tool distribution controlled and verified across Formetco, modules can **only** be installed and updated through the linked official GitHub repository:
 
-1. **Import `.zip` / `.ftmod`**: Click **Import Module** in the top bar (or drag & drop a `.zip` / `.ftmod` directly onto the app window).
-2. **Import Folder**: Click **Import Folder** on the Base Page and pick a folder containing `manifest.json`.
-3. **Manual Drop-In**: Copy the module folder directly into `modules/` and click **Refresh**.
-4. **Team Sync**: Click **Sync** to pull new or updated modules from a Formetco shared network drive (`\\server\share\modules`), a GitHub repository, or a catalog JSON URL.
+`https://github.com/JustDub/tsetoolkit`
 
-Updating a module to a newer version automatically replaces the module files **while preserving its saved settings** in `data/module_storage/<id>.json`.
+- Click **Sync Modules** in the top bar of the portable app.
+- Every available or updated module is downloaded directly from `JustDub/tsetoolkit` and verified against its **SHA-256** checksum before installation.
+- Manual `.zip`/folder imports and custom sync sources are disabled in both the UI and backend API.
+- Updating a module automatically replaces its files **while preserving its saved settings** in `data/module_storage/<id>.json`.
 
 ---
 
@@ -150,23 +150,17 @@ Every module is a self-contained folder with at minimum `manifest.json` and `ind
 
 ---
 
-## 5. GitHub Module Sync (`JustDub/tsetoolkit`) & Custom Sources
+## 5. Official GitHub Publishing Pipeline (`JustDub/tsetoolkit`)
 
-### Default Official Repository (Pre-Configured)
-Every portable copy of **Formetco TSE Toolkit** is pre-configured out of the box to sync from:
-- **Repository**: `JustDub/tsetoolkit`
+Every portable copy of **Formetco TSE Toolkit** is locked exclusively to:
+- **Repository**: `https://github.com/JustDub/tsetoolkit`
 - **Branch**: `main`
-- **Subpath**: `registry` (`registry/catalog.json` + `registry/packages/*.zip`)
+- **Registry Path**: `registry/catalog.json` + `registry/packages/*.zip`
 
-When you create a new module (or update an existing one's version):
+When you create a new module (or bump an existing module's `version`):
 1. Author the module in `module_sources/<module-id>/`
-2. Run:
+2. Publish and push it to GitHub:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\publish_module.ps1 -ModuleId <module-id> -Push
    ```
-3. Teammates open their portable app and click **Sync** — the new or updated module appears automatically with 1-click **Install / Update** and automatic SHA-256 verification.
-
-### Additional Optional Sources
-You can also add extra sources in **Sync → Sync Sources**:
-- **Shared Network Drive / OneDrive / SharePoint Folder** (`\\fileserver\Formetco\TSE-Modules`) — drop `.zip`/`.ftmod` packages or unpacked module folders straight into the folder.
-- **Any GitHub Repo or Custom Catalog URL** — hosts a `catalog.json` or GitHub Release `.zip` assets.
+3. Teammates open their portable app and click **Sync Modules** — the new or updated module appears automatically with 1-click **Install / Update** and automatic SHA-256 verification.

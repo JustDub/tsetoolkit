@@ -12,18 +12,16 @@ from typing import Any
 from core.paths import AppPaths
 
 
-DEFAULT_SYNC_SOURCES: list[dict[str, Any]] = [
-    {
-        "id": "formetco-github-official",
-        "name": "Formetco TSE Toolkit (GitHub)",
-        "type": "github",
-        "enabled": True,
-        "location": "JustDub/tsetoolkit",
-        "branch": "main",
-        "subpath": "registry",
-        "token": "",
-    }
-]
+OFFICIAL_GITHUB_SOURCE: dict[str, Any] = {
+    "id": "formetco-github-official",
+    "name": "Formetco TSE Toolkit (GitHub)",
+    "type": "github",
+    "enabled": True,
+    "location": "JustDub/tsetoolkit",
+    "branch": "main",
+    "subpath": "registry",
+    "token": "",
+}
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "theme": "dark",
@@ -31,7 +29,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "favorites": [],
     "disabledModules": [],
     "recentModules": [],
-    "syncSources": DEFAULT_SYNC_SOURCES,
     "window": {
         "width": 1280,
         "height": 820,
@@ -69,7 +66,9 @@ class ConfigStore:
 
     def get_all(self) -> dict[str, Any]:
         with self._lock:
-            return deepcopy(self._config)
+            out = deepcopy(self._config)
+            out["syncSources"] = [deepcopy(OFFICIAL_GITHUB_SOURCE)]
+            return out
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
         allowed_keys = {
@@ -78,7 +77,6 @@ class ConfigStore:
             "favorites",
             "disabledModules",
             "recentModules",
-            "syncSources",
             "window",
         }
         with self._lock:
@@ -86,7 +84,7 @@ class ConfigStore:
                 if key in allowed_keys:
                     self._config[key] = value
             self._save()
-            return deepcopy(self._config)
+            return self.get_all()
 
     def toggle_favorite(self, module_id: str) -> list[str]:
         with self._lock:
@@ -132,52 +130,16 @@ class ConfigStore:
             ]
             self._save()
 
-    # --- Sync sources management ---
+    # --- Sync sources (locked to official GitHub repository) ---
 
     def list_sync_sources(self) -> list[dict[str, Any]]:
-        with self._lock:
-            return deepcopy(self._config.get("syncSources", []))
+        return [deepcopy(OFFICIAL_GITHUB_SOURCE)]
 
     def upsert_sync_source(self, source: dict[str, Any]) -> dict[str, Any]:
-        with self._lock:
-            sources = list(self._config.get("syncSources", []))
-            source_id = str(source.get("id") or "").strip() or uuid.uuid4().hex[:10]
-            clean = {
-                "id": source_id,
-                "name": str(source.get("name") or "Unnamed Source").strip(),
-                "type": str(source.get("type") or "folder").strip().lower(),
-                "enabled": bool(source.get("enabled", True)),
-                "location": str(source.get("location") or "").strip(),
-                "branch": str(source.get("branch") or "main").strip(),
-                "subpath": str(source.get("subpath") or "").strip(),
-                "token": str(source.get("token") or "").strip(),
-            }
-            if clean["type"] not in {"folder", "github", "url"}:
-                raise ValueError("Sync source type must be 'folder', 'github', or 'url'.")
-            if not clean["location"]:
-                raise ValueError("Sync source location is required.")
-
-            updated = False
-            for idx, existing in enumerate(sources):
-                if existing.get("id") == source_id:
-                    sources[idx] = clean
-                    updated = True
-                    break
-            if not updated:
-                sources.append(clean)
-
-            self._config["syncSources"] = sources
-            self._save()
-            return deepcopy(clean)
+        raise PermissionError("Sync sources are locked to the official JustDub/tsetoolkit GitHub repository.")
 
     def delete_sync_source(self, source_id: str) -> list[dict[str, Any]]:
-        with self._lock:
-            sources = [
-                s for s in self._config.get("syncSources", []) if s.get("id") != source_id
-            ]
-            self._config["syncSources"] = sources
-            self._save()
-            return deepcopy(sources)
+        raise PermissionError("Sync sources are locked to the official JustDub/tsetoolkit GitHub repository.")
 
 
 class ModuleStorage:

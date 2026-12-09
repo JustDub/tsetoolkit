@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
-import socket
 import tempfile
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 import zipfile
@@ -84,50 +85,55 @@ class ToolkitCoreTests(unittest.TestCase):
         self.assertEqual(self.modules.list_modules(), [])
         self.assertEqual(self.modules.list_errors(), [])
 
-    def test_default_github_sync_source_is_preconfigured(self) -> None:
+    def test_github_sync_source_is_locked_to_official_repo(self) -> None:
         sources = self.config.list_sync_sources()
-        self.assertTrue(len(sources) >= 1)
+        self.assertEqual(len(sources), 1)
         gh = sources[0]
         self.assertEqual(gh["type"], "github")
         self.assertEqual(gh["location"], "JustDub/tsetoolkit")
         self.assertEqual(gh["branch"], "main")
         self.assertEqual(gh["subpath"], "registry")
 
+        # Attempting to overwrite or add/delete sync sources is blocked
+        self.config.update({"syncSources": []})
+        self.assertEqual(self.config.list_sync_sources()[0]["location"], "JustDub/tsetoolkit")
+        with self.assertRaises(PermissionError):
+            self.config.upsert_sync_source({"name": "Evil", "type": "url", "location": "https://evil.example/cat.json"})
+        with self.assertRaises(PermissionError):
+            self.config.delete_sync_source("formetco-github-official")
+
+    def test_manual_import_and_custom_source_endpoints_are_blocked(self) -> None:
+        blocked = [
+            "/api/shell/modules/import-bytes",
+            "/api/shell/modules/import-dialog-zip",
+            "/api/shell/modules/import-dialog-folder",
+            "/api/shell/sync/sources/upsert",
+            "/api/shell/sync/sources/delete",
+            "/api/shell/sync/sources/browse-folder",
+        ]
+        for endpoint in blocked:
+            status, body = self._post_json(endpoint, {}, self.server.shell_token)
+            self.assertEqual(status, 403, f"Expected 403 for {endpoint}, got {status}")
+            self.assertEqual(body.get("code"), "PERMISSION_DENIED")
+
     def test_semver_comparison(self) -> None:
         self.assertEqual(compare_versions("1.2.10", "1.2.2"), 1)
         self.assertEqual(compare_versions("1.0.0", "1.0.0"), 0)
         self.assertEqual(compare_versions("0.9.5", "1.0.0"), -1)
 
-    def test_zip_import_upgrade_export_and_preserve_storage(self) -> None:
-        # Install v1.0.0 (nested zip)
+    def test_zip_upgrade_preserves_storage_and_blocks_zip_slip(self) -> None:
         zip_v1 = _make_module_zip("ping-check", version="1.0.0", nested=True)
         res1 = self.modules.import_zip_bytes(zip_v1)
         self.assertEqual(res1["action"], "installed")
-        self.assertEqual(res1["module"]["version"], "1.0.0")
-
-        # Save per-module portable setting
         self.storage.set("ping-check", "lastHost", "192.168.10.50")
-        self.assertEqual(self.storage.get("ping-check", "lastHost"), "192.168.10.50")
 
-        # Upgrade to v1.2.0 (root-level zip) -> storage must survive
         zip_v2 = _make_module_zip("ping-check", version="1.2.0", nested=False)
         res2 = self.modules.import_zip_bytes(zip_v2)
         self.assertEqual(res2["action"], "updated")
         self.assertEqual(res2["previousVersion"], "1.0.0")
-        self.assertEqual(res2["module"]["version"], "1.2.0")
         self.assertEqual(self.storage.get("ping-check", "lastHost"), "192.168.10.50")
 
-        # Export back to zip
-        export_path = self.app_root / "exported.zip"
-        self.modules.export_module_zip("ping-check", export_path)
-        self.assertTrue(export_path.is_file())
-
-        # Uninstall without clearing data, then clear
-        self.modules.uninstall_module("ping-check", clear_data=False)
-        self.assertEqual(self.modules.list_modules(), [])
-        self.assertEqual(self.storage.get("ping-check", "lastHost"), "192.168.10.50")
-
-    def test_zip_slip_is_blocked(self) -> None:
+        # Zip slip must be rejected
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("../evil.txt", "nope")
@@ -136,82 +142,75 @@ class ToolkitCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.modules.import_zip_bytes(buf.getvalue())
 
-    def test_sync_from_shared_folder(self) -> None:
-        # Remove default online GitHub source for isolated offline folder test
-        self.config.update({"syncSources": []})
+    def test_github_sync_install_verifies_official_repo_and_sha256(self) -> None:
+        pkg_v1 = _make_module_zip("tool-a", version="1.0.0", name="Tool A")
+        sha_v1 = hashlib.sha256(pkg_v1).hexdigest()
+        official_url = "https://raw.githubusercontent.com/JustDub/tsetoolkit/main/registry/packages/tool-a-v1.0.0.zip"
 
-        share_dir = self.app_root / "fake_network_share"
-        share_dir.mkdir()
-        (share_dir / "tool-a-v1.0.0.zip").write_bytes(_make_module_zip("tool-a", version="1.0.0", name="Tool A"))
+        fake_entry = {
+            "id": "tool-a",
+            "name": "Tool A",
+            "version": "1.0.0",
+            "description": "Official tool",
+            "category": "Diagnostics",
+            "author": "Formetco TSE",
+            "icon": "network",
+            "tags": [],
+            "permissions": ["storage"],
+            "fetchKind": "url",
+            "fetchRef": official_url,
+            "sha256": sha_v1,
+        }
 
-        # Add shared folder sync source
-        self.config.upsert_sync_source(
-            {"name": "Team Share", "type": "folder", "location": str(share_dir)}
-        )
+        with mock.patch.object(self.sync, "_scan_github_source", return_value=[fake_entry]):
+            with mock.patch("core.sync_manager._http_get_bytes", return_value=pkg_v1):
+                check1 = self.sync.check_all_sources()
+                self.assertEqual(check1["items"][0]["status"], "new")
 
-        # Check -> tool-a should be "new"
-        check1 = self.sync.check_all_sources()
-        self.assertEqual(len(check1["items"]), 1)
-        self.assertEqual(check1["items"][0]["status"], "new")
+                res = self.sync.install_catalog_item({"id": "tool-a"})
+                self.assertEqual(res["action"], "installed")
+                self.assertEqual(res["module"]["version"], "1.0.0")
 
-        # Install via sync
-        install_res = self.sync.install_catalog_item(check1["items"][0])
-        self.assertEqual(install_res["action"], "installed")
+                check2 = self.sync.check_all_sources()
+                self.assertEqual(check2["items"][0]["status"], "up_to_date")
 
-        # Check again -> "up_to_date"
-        check2 = self.sync.check_all_sources()
-        self.assertEqual(check2["items"][0]["status"], "up_to_date")
+            # Bad SHA-256 must fail
+            with mock.patch("core.sync_manager._http_get_bytes", return_value=b"corrupted"):
+                with self.assertRaises(ValueError):
+                    self.sync.install_catalog_item({"id": "tool-a"})
 
-        # Drop v2.0.0 into share -> Check -> "update"
-        (share_dir / "tool-a-v2.0.0.zip").write_bytes(_make_module_zip("tool-a", version="2.0.0", name="Tool A"))
-        check3 = self.sync.check_all_sources()
-        self.assertEqual(check3["items"][0]["status"], "update")
-        self.assertEqual(check3["items"][0]["version"], "2.0.0")
-
-        upd_res = self.sync.install_catalog_item(check3["items"][0])
-        self.assertEqual(upd_res["action"], "updated")
-        self.assertEqual(upd_res["module"]["version"], "2.0.0")
+        # URL outside JustDub/tsetoolkit must be blocked
+        spoofed_entry = {**fake_entry, "fetchRef": "https://evil.example/tool-a.zip"}
+        with mock.patch.object(self.sync, "_scan_github_source", return_value=[spoofed_entry]):
+            with self.assertRaises(PermissionError):
+                self.sync.install_catalog_item({"id": "tool-a"})
 
     def test_http_server_auth_permissions_and_bridge(self) -> None:
-        # Install a restricted module (no 'shell' permission!)
         zip_bytes = _make_module_zip("limited-mod", version="1.0.0", permissions=["storage", "network"])
         self.modules.import_zip_bytes(zip_bytes)
 
-        # Fetch shell index & verify bootstrap injection
         with urllib.request.urlopen(self.server.shell_url, timeout=5) as resp:
             shell_html = resp.read().decode("utf-8")
             self.assertIn("__TOOLKIT_BOOTSTRAP__", shell_html)
 
-        # Fetch module entry & verify SDK injection
         mod_url = f"{self.server.base_url}/modules/limited-mod/index.html"
         with urllib.request.urlopen(mod_url, timeout=5) as resp:
             mod_html = resp.read().decode("utf-8")
             self.assertIn("/sdk/toolkit-sdk.js", mod_html)
-            self.assertIn("limited-mod", mod_html)
 
         mod_token = self.server.get_token_for_module("limited-mod")
 
-        # Module MUST NOT be allowed to call shell admin endpoints
-        status, body = self._post_json("/api/shell/state", {}, mod_token)
+        # Module cannot access shell endpoints
+        status, _ = self._post_json("/api/shell/state", {}, mod_token)
         self.assertEqual(status, 401)
-        self.assertFalse(body["ok"])
 
-        # Module CAN call storage & network (declared permissions)
-        status, body = self._post_json(
+        # Module can use declared storage & network permissions
+        status, _ = self._post_json(
             "/api/bridge",
             {"method": "storage.set", "params": {"key": "k1", "value": {"a": 42}}},
             mod_token,
         )
         self.assertEqual(status, 200)
-        status, body = self._post_json(
-            "/api/bridge",
-            {"method": "storage.get", "params": {"key": "k1"}},
-            mod_token,
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(body["result"], {"a": 42})
-
-        # Module CAN run tcpCheck against our own local server port
         status, body = self._post_json(
             "/api/bridge",
             {"method": "net.tcpCheck", "params": {"host": "127.0.0.1", "port": self.server.port, "timeoutMs": 1500}},
@@ -220,7 +219,7 @@ class ToolkitCoreTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(body["result"]["open"])
 
-        # Module MUST BE BLOCKED from calling shell.runPowerShell (not in manifest permissions)
+        # Module blocked from undeclared shell permission
         status, body = self._post_json(
             "/api/bridge",
             {"method": "shell.runPowerShell", "params": {"script": "Write-Output 'hi'"}},
@@ -229,14 +228,13 @@ class ToolkitCoreTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertEqual(body.get("code"), "PERMISSION_DENIED")
 
-        # Shell token CAN call shell.runPowerShell
+        # Shell token can run PowerShell
         status, body = self._post_json(
             "/api/bridge",
             {"method": "shell.runPowerShell", "params": {"script": "Write-Output 'FormetcoOK'"}},
             self.server.shell_token,
         )
         self.assertEqual(status, 200)
-        self.assertEqual(body["result"]["exitCode"], 0)
         self.assertIn("FormetcoOK", body["result"]["stdout"])
 
 

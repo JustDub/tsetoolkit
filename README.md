@@ -28,13 +28,14 @@ This creates a ready-to-share portable folder at:
 - `modules\` (empty drop-in modules folder)
 - `MODULE_DEVELOPMENT_GUIDE.md`
 
-## GitHub Module Registry (`JustDub/tsetoolkit`)
+## GitHub-Only Module Distribution (`JustDub/tsetoolkit`)
 
-The portable app comes **pre-configured** to sync modules directly from:
+To keep team tools verified and centralized, the portable app is **locked strictly** to:
 `https://github.com/JustDub/tsetoolkit` (`branch: main`, `subpath: registry`).
 
-- On startup, the toolkit silently checks `registry/catalog.json` on GitHub and displays a badge on the **Sync** button whenever new or updated tools are published.
-- Teammates click **Sync → Install / Update** — no GitHub account, no Python, and no app rebuild required.
+- Manual `.zip`/folder imports, drag-and-drop imports, and custom sync sources are disabled in both the UI and backend API.
+- On startup, the toolkit silently checks `registry/catalog.json` on GitHub and shows a badge on **Sync Modules** whenever new or updated tools are published.
+- Teammates click **Sync Modules → Install / Update** — every package is downloaded strictly from `JustDub/tsetoolkit` and verified with SHA-256 (no GitHub login, Python, or app rebuild required).
 
 ### Publishing a New or Updated Module
 

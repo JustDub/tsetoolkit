@@ -23,19 +23,15 @@
       <nav class="tab-strip" id="tabStrip" aria-label="Open tools"></nav>
 
       <div class="topbar-actions">
-        <button class="btn btn-primary" id="btnImportTop" title="Import a .zip or .ftmod module">
-          <span data-icon="upload"></span>
-          <span>Import Module</span>
-        </button>
-        <button class="btn" id="btnSyncTop" title="Sync modules from GitHub, network drive, or URL">
+        <button class="btn btn-primary" id="btnSyncTop" title="Install or update official modules from GitHub (JustDub/tsetoolkit)">
           <span data-icon="cloud"></span>
-          <span>Sync</span>
+          <span>Sync Modules</span>
           <span class="sync-badge" id="syncBadge" style="display:none;">0</span>
         </button>
         <button class="btn btn-icon" id="btnManageTop" title="Manage installed modules">
           <span data-icon="sliders"></span>
         </button>
-        <button class="btn btn-icon" id="btnRefreshTop" title="Rescan modules/ folder">
+        <button class="btn btn-icon" id="btnRefreshTop" title="Refresh installed modules">
           <span data-icon="refresh"></span>
         </button>
         <button class="btn btn-icon" id="btnGuideTop" title="Module Developer Guide & SDK">
@@ -56,18 +52,18 @@
             <div>
               <h1 class="hero-title">Formetco TSE Toolkit</h1>
               <p class="hero-sub">
-                Modular portable engineering workspace — add, update, or share tools without rebuilding the app.
+                Modular portable engineering workspace — install and update verified tools directly from GitHub.
               </p>
               <div class="hero-meta" id="heroMeta"></div>
             </div>
             <div class="hero-actions">
-              <button class="btn" id="btnImportFolderHero">
-                <span data-icon="folder"></span>
-                <span>Import Folder</span>
+              <button class="btn btn-primary" id="btnSyncHero">
+                <span data-icon="cloud"></span>
+                <span>Check GitHub Modules</span>
               </button>
-              <button class="btn" id="btnOpenModulesDirHero">
-                <span data-icon="folder-open"></span>
-                <span>Open modules/</span>
+              <button class="btn" id="btnManageHero">
+                <span data-icon="sliders"></span>
+                <span>Manage Installed</span>
               </button>
             </div>
           </div>
@@ -103,7 +99,7 @@
     <!-- Status Bar -->
     <footer class="statusbar">
       <div class="statusbar-left">
-        <span><span class="status-dot"></span><span id="statusReadyText">Portable Core Ready</span></span>
+        <span><span class="status-dot"></span><span id="statusReadyText">Linked to GitHub: JustDub/tsetoolkit</span></span>
         <span id="statusModuleCount">0 modules</span>
       </div>
       <div class="statusbar-right">
@@ -113,20 +109,11 @@
     </footer>
   </div>
 
-  <!-- Drag & Drop Module Archive Overlay -->
-  <div class="drop-overlay" id="dropOverlay">
-    <div class="drop-box">
-      <div style="color:var(--brand-blue-hover)" data-icon="upload" data-icon-size="40"></div>
-      <h2>Drop Module Archive to Install</h2>
-      <p>Supports <code>.zip</code> and <code>.ftmod</code> Formetco Toolkit module packages.</p>
-    </div>
-  </div>
-
   <!-- Module Manager Modal -->
   <div class="modal-backdrop" id="modalManage">
     <div class="modal">
       <div class="modal-header">
-        <h2 class="modal-title"><span data-icon="sliders"></span> Module Manager</h2>
+        <h2 class="modal-title"><span data-icon="sliders"></span> Installed Modules</h2>
         <button class="btn btn-ghost btn-icon" data-close-modal="modalManage">
           <span data-icon="x"></span>
         </button>
@@ -135,18 +122,14 @@
     </div>
   </div>
 
-  <!-- Sync & Sources Modal -->
+  <!-- Official GitHub Module Sync Modal -->
   <div class="modal-backdrop" id="modalSync">
     <div class="modal">
       <div class="modal-header">
-        <h2 class="modal-title"><span data-icon="cloud"></span> Module Sync &amp; Sources</h2>
+        <h2 class="modal-title"><span data-icon="cloud"></span> GitHub Module Catalog</h2>
         <button class="btn btn-ghost btn-icon" data-close-modal="modalSync">
           <span data-icon="x"></span>
         </button>
-      </div>
-      <div class="modal-tabs">
-        <button class="modal-tab active" data-sync-tab="available">Available &amp; Updates</button>
-        <button class="modal-tab" data-sync-tab="sources">Sync Sources</button>
       </div>
       <div class="modal-body" id="syncModalBody"></div>
     </div>

@@ -11,17 +11,19 @@ from pathlib import Path
 from typing import Any
 
 from core import APP_NAME, APP_VERSION
-from core.config import ConfigStore
+from core.config import OFFICIAL_GITHUB_SOURCE, ConfigStore
 from core.module_manager import (
     ModuleManager,
     compare_versions,
-    peek_manifest_in_zip,
-    validate_manifest,
 )
 
 
 USER_AGENT = f"{APP_NAME.replace(' ', '-')}/{APP_VERSION}"
 HTTP_TIMEOUT = 15
+ALLOWED_DOWNLOAD_PREFIXES = (
+    f"https://raw.githubusercontent.com/{OFFICIAL_GITHUB_SOURCE['location']}/",
+    f"https://github.com/{OFFICIAL_GITHUB_SOURCE['location']}/",
+)
 
 
 def _http_get_bytes(url: str, headers: dict[str, str] | None = None, timeout: int = HTTP_TIMEOUT) -> bytes:
@@ -54,11 +56,8 @@ class SyncManager:
         self._modules = module_manager
 
     def check_all_sources(self, source_id: str | None = None) -> dict[str, Any]:
-        sources = self._config.list_sync_sources()
-        if source_id:
-            sources = [s for s in sources if s.get("id") == source_id]
-        else:
-            sources = [s for s in sources if s.get("enabled", True)]
+        # Always locked to the single official GitHub repository source
+        sources = [dict(OFFICIAL_GITHUB_SOURCE)]
 
         installed_map = {m["id"]: m for m in self._modules.list_modules()}
         catalog_items: list[dict[str, Any]] = []
@@ -66,7 +65,7 @@ class SyncManager:
 
         for src in sources:
             try:
-                items = self._scan_source(src)
+                items = self._scan_github_source(src)
                 for item in items:
                     mod_id = item["id"]
                     inst = installed_map.get(mod_id)
@@ -115,103 +114,8 @@ class SyncManager:
         return {
             "items": catalog_items,
             "sources": source_results,
+            "repository": f"https://github.com/{OFFICIAL_GITHUB_SOURCE['location']}",
         }
-
-    def _scan_source(self, source: dict[str, Any]) -> list[dict[str, Any]]:
-        src_type = source.get("type")
-        if src_type == "folder":
-            return self._scan_folder_source(source)
-        if src_type == "github":
-            return self._scan_github_source(source)
-        if src_type == "url":
-            return self._scan_url_source(source)
-        raise ValueError(f"Unsupported sync source type: {src_type}")
-
-    def _scan_folder_source(self, source: dict[str, Any]) -> list[dict[str, Any]]:
-        root = Path(source["location"])
-        if not root.exists() or not root.is_dir():
-            raise ValueError(f"Folder not accessible: {root}")
-
-        found: dict[str, dict[str, Any]] = {}
-
-        # 1. Optional catalog.json in the folder
-        catalog_file = root / "catalog.json"
-        if catalog_file.is_file():
-            raw_cat = json.loads(catalog_file.read_text(encoding="utf-8-sig"))
-            entries = raw_cat.get("modules", []) if isinstance(raw_cat, dict) else raw_cat
-            if isinstance(entries, list):
-                for entry in entries:
-                    if not isinstance(entry, dict) or not entry.get("id"):
-                        continue
-                    rel_or_abs = str(entry.get("downloadUrl") or entry.get("path") or "").strip()
-                    if not rel_or_abs:
-                        continue
-                    if rel_or_abs.startswith(("http://", "https://")):
-                        fetch_kind = "url"
-                        fetch_ref = rel_or_abs
-                    else:
-                        candidate = (root / rel_or_abs).resolve()
-                        fetch_kind = "folder" if candidate.is_dir() else "zip_file"
-                        fetch_ref = str(candidate)
-                    found[entry["id"]] = self._normalize_catalog_entry(
-                        entry, fetch_kind=fetch_kind, fetch_ref=fetch_ref
-                    )
-
-        # 2. Direct .zip / .ftmod archives in the shared folder
-        for item in sorted(root.iterdir(), key=lambda p: p.name.lower()):
-            if item.is_file() and item.suffix.lower() in {".zip", ".ftmod"}:
-                try:
-                    manifest = peek_manifest_in_zip(item)
-                    mod_id = manifest["id"]
-                    if mod_id not in found or compare_versions(manifest["version"], found[mod_id]["version"]) > 0:
-                        found[mod_id] = self._normalize_catalog_entry(
-                            manifest, fetch_kind="zip_file", fetch_ref=str(item)
-                        )
-                except Exception:
-                    continue
-
-            # 3. Direct unpacked module directories in the shared folder
-            elif item.is_dir() and (item / "manifest.json").is_file():
-                try:
-                    raw = json.loads((item / "manifest.json").read_text(encoding="utf-8-sig"))
-                    manifest = validate_manifest(raw, module_dir=item)
-                    mod_id = manifest["id"]
-                    if mod_id not in found or compare_versions(manifest["version"], found[mod_id]["version"]) > 0:
-                        found[mod_id] = self._normalize_catalog_entry(
-                            manifest, fetch_kind="folder", fetch_ref=str(item)
-                        )
-                except Exception:
-                    continue
-
-        return list(found.values())
-
-    def _scan_url_source(self, source: dict[str, Any]) -> list[dict[str, Any]]:
-        url = source["location"]
-        headers = {}
-        if source.get("token"):
-            headers["Authorization"] = f"Bearer {source['token']}"
-        raw_cat = _http_get_json(url, headers=headers)
-        entries = raw_cat.get("modules", []) if isinstance(raw_cat, dict) else raw_cat
-        if not isinstance(entries, list):
-            raise ValueError("Catalog JSON must be a list or an object with a 'modules' array.")
-
-        items: list[dict[str, Any]] = []
-        for entry in entries:
-            if not isinstance(entry, dict) or not entry.get("id"):
-                continue
-            dl_url = str(entry.get("downloadUrl") or entry.get("url") or "").strip()
-            if not dl_url:
-                continue
-            dl_url = urllib.parse.urljoin(url, dl_url)
-            items.append(
-                self._normalize_catalog_entry(
-                    entry,
-                    fetch_kind="url",
-                    fetch_ref=dl_url,
-                    sha256=entry.get("sha256"),
-                )
-            )
-        return items
 
     def _scan_github_source(self, source: dict[str, Any]) -> list[dict[str, Any]]:
         repo = source["location"].strip().strip("/")
@@ -342,29 +246,24 @@ class SyncManager:
         }
 
     def install_catalog_item(self, item: dict[str, Any]) -> dict[str, Any]:
-        fetch_kind = item.get("fetchKind")
-        fetch_ref = item.get("fetchRef")
-        if not fetch_kind or not fetch_ref:
-            raise ValueError("Invalid sync item: missing fetchKind or fetchRef.")
+        """Install or update a module strictly by resolving it from the official GitHub repository."""
+        mod_id = str(item.get("id") or "").strip().lower()
+        if not mod_id:
+            raise ValueError("Missing module 'id' for GitHub installation.")
 
-        if fetch_kind == "folder":
-            return self._modules.import_folder(fetch_ref, overwrite=True)
+        official_items = self._scan_github_source(OFFICIAL_GITHUB_SOURCE)
+        matched = next((entry for entry in official_items if entry["id"] == mod_id), None)
+        if matched is None:
+            raise ValueError(
+                f"Module '{mod_id}' was not found in the official GitHub repository ({OFFICIAL_GITHUB_SOURCE['location']})."
+            )
 
-        if fetch_kind == "zip_file":
-            data = Path(fetch_ref).read_bytes()
-            _verify_sha256(data, item.get("sha256"))
-            return self._modules.import_zip_bytes(data, overwrite=True)
+        fetch_ref = str(matched.get("fetchRef") or "")
+        if not fetch_ref.startswith(ALLOWED_DOWNLOAD_PREFIXES):
+            raise PermissionError(
+                f"Blocked download URL outside official GitHub repository ({OFFICIAL_GITHUB_SOURCE['location']})."
+            )
 
-        if fetch_kind == "url":
-            headers: dict[str, str] = {}
-            source_id = item.get("sourceId")
-            if source_id:
-                for src in self._config.list_sync_sources():
-                    if src.get("id") == source_id and src.get("token"):
-                        headers["Authorization"] = f"Bearer {src['token']}"
-                        break
-            data = _http_get_bytes(fetch_ref, headers=headers, timeout=60)
-            _verify_sha256(data, item.get("sha256"))
-            return self._modules.import_zip_bytes(data, overwrite=True)
-
-        raise ValueError(f"Unsupported fetchKind: {fetch_kind}")
+        data = _http_get_bytes(fetch_ref, timeout=60)
+        _verify_sha256(data, matched.get("sha256"))
+        return self._modules.import_zip_bytes(data, overwrite=True)
