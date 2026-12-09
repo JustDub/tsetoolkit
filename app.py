@@ -67,7 +67,7 @@ def main() -> int:
         width=width,
         height=height,
         min_size=(920, 620),
-        background_color="#0b0f15",
+        background_color="#0c0d10",
         text_select=True,
     )
     bridge.attach_window(window)

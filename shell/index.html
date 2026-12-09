@@ -11,7 +11,7 @@
     <!-- Top Header & Multi-Tab Workspace Strip -->
     <header class="topbar">
       <div class="brand" id="btnHomeBrand" title="Return to Base Page">
-        <div class="brand-mark">FT</div>
+        <img src="/shell/assets/logo.png" class="brand-logo" alt="Formetco" />
         <div class="brand-text">
           <span class="brand-title">Formetco TSE</span>
           <span class="brand-sub">Toolkit</span>
@@ -23,7 +23,7 @@
       <nav class="tab-strip" id="tabStrip" aria-label="Open tools"></nav>
 
       <div class="topbar-actions">
-        <button class="btn btn-primary" id="btnSyncTop" title="Install or update official modules from GitHub (JustDub/tsetoolkit)">
+        <button class="btn btn-primary" id="btnSyncTop" title="Sync modules from GitHub">
           <span data-icon="cloud"></span>
           <span>Sync Modules</span>
           <span class="sync-badge" id="syncBadge" style="display:none;">0</span>
@@ -34,12 +34,6 @@
         <button class="btn btn-icon" id="btnRefreshTop" title="Refresh installed modules">
           <span data-icon="refresh"></span>
         </button>
-        <button class="btn btn-icon" id="btnGuideTop" title="Module Developer Guide & SDK">
-          <span data-icon="book"></span>
-        </button>
-        <button class="btn btn-icon" id="btnThemeTop" title="Toggle Dark / Light theme">
-          <span id="themeIconSlot"></span>
-        </button>
       </div>
     </header>
 
@@ -49,17 +43,20 @@
       <section class="home-view" id="homeView">
         <div class="home-inner">
           <div class="hero">
-            <div>
-              <h1 class="hero-title">Formetco TSE Toolkit</h1>
-              <p class="hero-sub">
-                Modular portable engineering workspace — install and update verified tools directly from GitHub.
-              </p>
-              <div class="hero-meta" id="heroMeta"></div>
+            <div class="hero-brand-row">
+              <img src="/shell/assets/logo.png" class="hero-logo" alt="Formetco" />
+              <div>
+                <h1 class="hero-title">Formetco TSE Toolkit</h1>
+                <p class="hero-sub">
+                  Portable technical support workspace — synced with GitHub for instant tool updates.
+                </p>
+                <div class="hero-meta" id="heroMeta"></div>
+              </div>
             </div>
             <div class="hero-actions">
               <button class="btn btn-primary" id="btnSyncHero">
                 <span data-icon="cloud"></span>
-                <span>Check GitHub Modules</span>
+                <span>Sync with GitHub</span>
               </button>
               <button class="btn" id="btnManageHero">
                 <span data-icon="sliders"></span>
@@ -99,11 +96,10 @@
     <!-- Status Bar -->
     <footer class="statusbar">
       <div class="statusbar-left">
-        <span><span class="status-dot"></span><span id="statusReadyText">Linked to GitHub: JustDub/tsetoolkit</span></span>
+        <span><span class="status-dot"></span><span id="statusReadyText">Synced with GitHub</span></span>
         <span id="statusModuleCount">0 modules</span>
       </div>
       <div class="statusbar-right">
-        <span id="statusPath" class="muted"></span>
         <span id="statusVersion">v1.0.0</span>
       </div>
     </footer>
@@ -122,29 +118,16 @@
     </div>
   </div>
 
-  <!-- Official GitHub Module Sync Modal -->
+  <!-- GitHub Module Sync Modal -->
   <div class="modal-backdrop" id="modalSync">
     <div class="modal">
       <div class="modal-header">
-        <h2 class="modal-title"><span data-icon="cloud"></span> GitHub Module Catalog</h2>
+        <h2 class="modal-title"><span data-icon="cloud"></span> GitHub Module Sync</h2>
         <button class="btn btn-ghost btn-icon" data-close-modal="modalSync">
           <span data-icon="x"></span>
         </button>
       </div>
       <div class="modal-body" id="syncModalBody"></div>
-    </div>
-  </div>
-
-  <!-- Developer Guide / SDK Reference Modal -->
-  <div class="modal-backdrop" id="modalGuide">
-    <div class="modal">
-      <div class="modal-header">
-        <h2 class="modal-title"><span data-icon="book"></span> Module Developer Guide &amp; SDK</h2>
-        <button class="btn btn-ghost btn-icon" data-close-modal="modalGuide">
-          <span data-icon="x"></span>
-        </button>
-      </div>
-      <div class="modal-body" id="guideModalBody"></div>
     </div>
   </div>
 

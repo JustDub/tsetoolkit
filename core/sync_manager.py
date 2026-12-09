@@ -114,7 +114,6 @@ class SyncManager:
         return {
             "items": catalog_items,
             "sources": source_results,
-            "repository": f"https://github.com/{OFFICIAL_GITHUB_SOURCE['location']}",
         }
 
     def _scan_github_source(self, source: dict[str, Any]) -> list[dict[str, Any]]:
@@ -218,9 +217,7 @@ class SyncManager:
         except urllib.error.HTTPError:
             pass
 
-        raise ValueError(
-            f"No catalog.json (at '{catalog_path}' on branch '{branch}') or release .zip assets found in '{repo}'."
-        )
+        raise ValueError("Unable to load module catalog from GitHub.")
 
     @staticmethod
     def _normalize_catalog_entry(
@@ -254,15 +251,11 @@ class SyncManager:
         official_items = self._scan_github_source(OFFICIAL_GITHUB_SOURCE)
         matched = next((entry for entry in official_items if entry["id"] == mod_id), None)
         if matched is None:
-            raise ValueError(
-                f"Module '{mod_id}' was not found in the official GitHub repository ({OFFICIAL_GITHUB_SOURCE['location']})."
-            )
+            raise ValueError(f"Module '{mod_id}' was not found in GitHub.")
 
         fetch_ref = str(matched.get("fetchRef") or "")
         if not fetch_ref.startswith(ALLOWED_DOWNLOAD_PREFIXES):
-            raise PermissionError(
-                f"Blocked download URL outside official GitHub repository ({OFFICIAL_GITHUB_SOURCE['location']})."
-            )
+            raise PermissionError("Blocked download outside the linked GitHub source.")
 
         data = _http_get_bytes(fetch_ref, timeout=60)
         _verify_sha256(data, matched.get("sha256"))

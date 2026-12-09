@@ -67,12 +67,12 @@ class ConfigStore:
     def get_all(self) -> dict[str, Any]:
         with self._lock:
             out = deepcopy(self._config)
+            out["theme"] = "dark"
             out["syncSources"] = [deepcopy(OFFICIAL_GITHUB_SOURCE)]
             return out
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
         allowed_keys = {
-            "theme",
             "viewMode",
             "favorites",
             "disabledModules",
@@ -83,6 +83,7 @@ class ConfigStore:
             for key, value in patch.items():
                 if key in allowed_keys:
                     self._config[key] = value
+            self._config["theme"] = "dark"
             self._save()
             return self.get_all()
 
@@ -130,16 +131,16 @@ class ConfigStore:
             ]
             self._save()
 
-    # --- Sync sources (locked to official GitHub repository) ---
+    # --- Sync sources (locked to GitHub) ---
 
     def list_sync_sources(self) -> list[dict[str, Any]]:
         return [deepcopy(OFFICIAL_GITHUB_SOURCE)]
 
     def upsert_sync_source(self, source: dict[str, Any]) -> dict[str, Any]:
-        raise PermissionError("Sync sources are locked to the official JustDub/tsetoolkit GitHub repository.")
+        raise PermissionError("Sync sources are locked to GitHub.")
 
     def delete_sync_source(self, source_id: str) -> list[dict[str, Any]]:
-        raise PermissionError("Sync sources are locked to the official JustDub/tsetoolkit GitHub repository.")
+        raise PermissionError("Sync sources are locked to GitHub.")
 
 
 class ModuleStorage:

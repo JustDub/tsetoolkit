@@ -344,7 +344,7 @@ class ToolkitLocalServer:
                     except Exception:
                         pass
                     raise PermissionError(
-                        "Manual module imports and custom sync sources are disabled. Modules can only be installed from https://github.com/JustDub/tsetoolkit."
+                        "Manual module imports and custom sync sources are disabled. Use Sync Modules to install tools from GitHub."
                     )
 
                 if action == "modules/uninstall":

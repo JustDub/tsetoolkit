@@ -45,7 +45,6 @@ Write-Host "[4/4] Assembling portable distribution folder..." -ForegroundColor C
 New-Item -ItemType Directory -Path (Join-Path $PortableDir "modules") -Force | Out-Null
 Copy-Item (Join-Path $DistDir "Formetco-TSE-Toolkit.exe") (Join-Path $PortableDir "Formetco-TSE-Toolkit.exe") -Force
 Copy-Item (Join-Path $ProjectRoot "modules\README.txt") (Join-Path $PortableDir "modules\README.txt") -Force
-Copy-Item (Join-Path $ProjectRoot "docs\MODULE_DEVELOPMENT_GUIDE.md") (Join-Path $PortableDir "MODULE_DEVELOPMENT_GUIDE.md") -Force
 
 $ExeInfo = Get-Item (Join-Path $PortableDir "Formetco-TSE-Toolkit.exe")
 $SizeMB = [math]::Round($ExeInfo.Length / 1MB, 2)

@@ -1,5 +1,5 @@
 /**
- * Formetco TSE Toolkit — Base Page & Shell Controller (GitHub-Only Module Distribution)
+ * Formetco TSE Toolkit — Base Page & Shell Controller (Dark Mode Only, Synced with GitHub)
  */
 (function () {
   "use strict";
@@ -8,7 +8,6 @@
   const API_BASE = BOOTSTRAP.apiBase || window.location.origin;
   const TOKEN = BOOTSTRAP.token || "";
   const Icons = window.ToolkitIcons;
-  const OFFICIAL_REPO = "JustDub/tsetoolkit";
 
   const state = {
     info: null,
@@ -88,35 +87,6 @@
     });
   }
 
-  // --- Theme Management ---
-
-  function applyTheme(theme) {
-    const clean = theme === "light" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", clean);
-    const slot = document.getElementById("themeIconSlot");
-    if (slot) {
-      slot.innerHTML = Icons.svg(clean === "dark" ? "sun" : "moon", 16);
-    }
-    state.openTabs.forEach((tab) => {
-      try {
-        tab.iframeEl.contentWindow?.postMessage({ type: "toolkit:theme", theme: clean }, "*");
-      } catch {
-        // Ignore cross-frame timing errors
-      }
-    });
-  }
-
-  async function toggleTheme() {
-    const next = state.config.theme === "dark" ? "light" : "dark";
-    state.config.theme = next;
-    applyTheme(next);
-    try {
-      await shellApi("config/update", { theme: next });
-    } catch (e) {
-      toast(e.message, "error");
-    }
-  }
-
   // --- State Sync & Rendering ---
 
   async function loadInitialState() {
@@ -126,7 +96,6 @@
       state.config = data.config;
       state.modules = data.modules || [];
       state.moduleErrors = data.moduleErrors || [];
-      applyTheme(state.config.theme);
       renderAll();
       checkSyncBadgeSilently();
     } catch (e) {
@@ -200,9 +169,8 @@
     const enabledCount = state.modules.filter((m) => m.enabled).length;
     el.innerHTML = `
       <span class="meta-pill">v${esc(state.info.appVersion)}</span>
-      <span class="meta-pill">SDK v${esc(state.info.sdkVersion)}</span>
       <span class="meta-pill">${enabledCount} Installed Tool${enabledCount === 1 ? "" : "s"}</span>
-      <span class="meta-pill">${Icons.svg("shield", 12)} GitHub Only: ${esc(OFFICIAL_REPO)}</span>
+      <span class="meta-pill accent">${Icons.svg("shield", 12)} Synced with GitHub</span>
       ${
         state.info.isPortableWritable
           ? '<span class="meta-pill">Portable Mode</span>'
@@ -220,8 +188,6 @@
         : `${enabled}/${total} modules enabled`;
     if (state.info) {
       document.getElementById("statusVersion").textContent = `v${state.info.appVersion}`;
-      document.getElementById("statusPath").textContent = state.info.modulesDir;
-      document.getElementById("statusPath").title = state.info.modulesDir;
     }
   }
 
@@ -237,12 +203,10 @@
       .join("");
     el.innerHTML = `
       <div>
-        <strong>${state.moduleErrors.length} folder(s) in <code>modules/</code> could not be loaded:</strong>
+        <strong>${state.moduleErrors.length} module(s) could not be loaded:</strong>
         <ul>${items}</ul>
       </div>
-      <button class="btn btn-sm" id="btnOpenModulesErr">Open Folder</button>
     `;
-    document.getElementById("btnOpenModulesErr").addEventListener("click", () => openModuleFolder(""));
   }
 
   // --- Tabs & Module Workspace ---
@@ -383,28 +347,22 @@
       const disabledCount = state.modules.length - activeModules.length;
       content.innerHTML = `
         <div class="empty-state">
-          <div class="empty-icon">${Icons.svg("cloud", 30)}</div>
-          <h2>${disabledCount > 0 ? "All Installed Modules Are Disabled" : "Core Toolkit Ready — Pull Modules from GitHub"}</h2>
+          <img src="/shell/assets/logo.png" class="empty-logo" alt="Formetco" />
+          <h2>${disabledCount > 0 ? "All Installed Modules Are Disabled" : "No Modules Installed Yet"}</h2>
           <p>
             ${
               disabledCount > 0
                 ? `You have ${disabledCount} disabled module(s). Open Installed Modules to re-enable them.`
-                : `This portable app is linked exclusively to <code>github.com/${esc(OFFICIAL_REPO)}</code>. Click <strong>Sync Modules</strong> anytime to pull new or updated Formetco TSE tools with SHA-256 verification — no app rebuild required.`
+                : "This toolkit is synced with GitHub. Click <strong>Sync Modules</strong> to install or update available Formetco TSE tools."
             }
           </p>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;">
-            <button class="btn btn-primary" id="emptySyncBtn">
-              ${Icons.svg("cloud", 16)} Sync Modules from GitHub
-            </button>
-            <button class="btn" id="emptyGuideBtn">
-              ${Icons.svg("book", 15)} Developer Guide &amp; SDK
-            </button>
-          </div>
+          <button class="btn btn-primary" id="emptySyncBtn">
+            ${Icons.svg("cloud", 16)} Sync Modules from GitHub
+          </button>
         </div>
       `;
 
       document.getElementById("emptySyncBtn").addEventListener("click", openSyncModal);
-      document.getElementById("emptyGuideBtn").addEventListener("click", openGuideModal);
       return;
     }
 
@@ -505,14 +463,6 @@
     });
   }
 
-  async function openModuleFolder(moduleId) {
-    try {
-      await shellApi("modules/open-folder", { id: moduleId || "" });
-    } catch (e) {
-      toast(e.message, "error");
-    }
-  }
-
   // --- Modals Helper ---
 
   function openModal(id) {
@@ -535,10 +485,10 @@
     const headerActions = `
       <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-bottom:16px;">
         <div class="muted small">
-          Modules are verified &amp; installed strictly from <code>github.com/${esc(OFFICIAL_REPO)}</code>.
+          Modules are verified and synced with GitHub.
         </div>
         <div style="display:flex;gap:8px;">
-          <button class="btn btn-primary btn-sm" id="mgrOpenSync">${Icons.svg("cloud", 14)} Sync from GitHub</button>
+          <button class="btn btn-primary btn-sm" id="mgrOpenSync">${Icons.svg("cloud", 14)} Sync with GitHub</button>
         </div>
       </div>
     `;
@@ -548,7 +498,7 @@
         headerActions +
         `<div class="empty-state" style="padding:26px;">
           <h2>No modules installed</h2>
-          <p>Click <strong>Sync from GitHub</strong> to install official Formetco TSE modules from <code>${esc(OFFICIAL_REPO)}</code>.</p>
+          <p>Click <strong>Sync with GitHub</strong> to install available Formetco TSE modules.</p>
         </div>`;
     } else {
       const elevatedSet = new Set(["network", "files", "shell", "launch"]);
@@ -571,7 +521,7 @@
                   ${m.enabled ? "" : '<span class="status-badge status-update">Disabled</span>'}
                 </div>
                 <div class="item-row-sub">
-                  ID: <code>${esc(m.id)}</code> &bull; By ${esc(m.author)} &bull; ${formatBytes(m.sizeBytes)}
+                  By ${esc(m.author)} &bull; ${formatBytes(m.sizeBytes)}
                 </div>
                 <div class="perm-tags">${permTags}</div>
               </div>
@@ -630,7 +580,7 @@
     });
   }
 
-  // --- Official GitHub Sync Modal ---
+  // --- GitHub Sync Modal ---
 
   function openSyncModal() {
     renderSyncModal();
@@ -660,8 +610,8 @@
     let html = `
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
         <div style="display:flex;align-items:center;gap:8px;">
-          <span class="meta-pill">${Icons.svg("shield", 12)} github.com/${esc(OFFICIAL_REPO)}</span>
-          <span class="muted small">Official Registry (SHA-256 verified)</span>
+          <span class="meta-pill accent">${Icons.svg("shield", 12)} Synced with GitHub</span>
+          <span class="muted small">Verified module registry</span>
         </div>
         <div style="display:flex;gap:8px;">
           ${
@@ -670,7 +620,7 @@
               : ""
           }
           <button class="btn btn-sm" id="btnCheckNow" ${state.syncChecking ? "disabled" : ""}>
-            ${Icons.svg("refresh", 14)} ${state.syncChecking ? "Checking..." : "Check GitHub"}
+            ${Icons.svg("refresh", 14)} ${state.syncChecking ? "Checking..." : "Check for Updates"}
           </button>
         </div>
       </div>
@@ -682,7 +632,7 @@
         html += `
           <div class="alert-banner" style="margin-bottom:14px;">
             <div>
-              <strong>Could not reach GitHub repository:</strong>
+              <strong>Unable to reach GitHub:</strong>
               <ul>${failed.map((f) => `<li>${esc(f.error)}</li>`).join("")}</ul>
             </div>
           </div>
@@ -691,12 +641,12 @@
     }
 
     if (state.syncChecking && !res) {
-      html += `<div class="muted" style="padding:28px;text-align:center;">Checking <code>github.com/${esc(OFFICIAL_REPO)}</code> for available modules...</div>`;
+      html += `<div class="muted" style="padding:28px;text-align:center;">Checking GitHub for available modules...</div>`;
     } else if (!res || res.items.length === 0) {
       html += `
         <div class="empty-state" style="padding:26px;">
-          <h2>No modules published yet</h2>
-          <p><code>github.com/${esc(OFFICIAL_REPO)}</code> is connected and healthy. Once modules are published to <code>registry/catalog.json</code>, they will appear here for 1-click installation.</p>
+          <h2>Up to Date — No Modules Published Yet</h2>
+          <p>Synced with GitHub. New Formetco TSE modules will appear here automatically as soon as they are published.</p>
         </div>`;
     } else {
       const rows = res.items
@@ -775,104 +725,6 @@
     });
   }
 
-  // --- Developer Guide Modal ---
-
-  function openGuideModal() {
-    const body = document.getElementById("guideModalBody");
-    const sampleManifest = `{
-  "id": "my-formetco-tool",
-  "name": "My Formetco Tool",
-  "version": "1.0.0",
-  "description": "Short summary shown on the Base Page launcher.",
-  "category": "Diagnostics",
-  "author": "Formetco TSE",
-  "icon": "network",
-  "entry": "index.html",
-  "tags": ["led", "network"],
-  "permissions": ["storage", "clipboard", "network", "files", "shell", "launch"]
-}`;
-
-    const sampleHtml = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <link rel="stylesheet" href="/sdk/toolkit-theme.css" />
-</head>
-<body>
-  <div class="ft-card">
-    <h2>My Tool</h2>
-    <button class="ft-btn ft-btn-primary" id="btnPing">Ping Controller</button>
-    <pre class="ft-pre" id="out"></pre>
-  </div>
-  <script>
-    // window.FormetcoToolkit (alias: window.toolkit) is auto-injected!
-    document.getElementById("btnPing").onclick = async () => {
-      const res = await toolkit.net.ping("192.168.1.100", { count: 2 });
-      document.getElementById("out").textContent = JSON.stringify(res, null, 2);
-      toolkit.app.toast(res.alive ? "Device online!" : "No response", res.alive ? "success" : "warning");
-    };
-  </script>
-</body>
-</html>`;
-
-    body.innerHTML = `
-      <div class="doc-section">
-        <h3>1. Official GitHub Publishing Workflow</h3>
-        <p class="muted small">
-          Modules are distributed strictly through <code>https://github.com/${esc(OFFICIAL_REPO)}</code>. Author a module in <code>module_sources/&lt;id&gt;/</code> and publish it with <code>.\\publish_module.ps1 -ModuleId &lt;id&gt; -Push</code>. Every teammate's portable app automatically pulls it via <strong>Sync Modules</strong> with SHA-256 verification.
-        </p>
-        <h3>2. Example <code>manifest.json</code></h3>
-        <div class="code-block">${esc(sampleManifest)}</div>
-        <h3>3. Example <code>index.html</code></h3>
-        <div class="code-block">${esc(sampleHtml)}</div>
-        <h3>4. Built-in Windows Bridge SDK (<code>window.FormetcoToolkit</code> / <code>window.toolkit</code>)</h3>
-        <table class="doc-table">
-          <thead>
-            <tr><th>Namespace</th><th>Key Methods</th><th>Permission</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>toolkit.net</code></td>
-              <td><code>ping</code>, <code>tcpCheck</code>, <code>portScan</code>, <code>dnsLookup</code>, <code>httpRequest</code> (no CORS), <code>tcpSend</code>, <code>getInterfaces</code></td>
-              <td><code>network</code></td>
-            </tr>
-            <tr>
-              <td><code>toolkit.files</code></td>
-              <td><code>openFileDialog</code>, <code>saveFileDialog</code>, <code>openFolderDialog</code>, <code>readText</code>, <code>writeText</code>, <code>readBase64</code>, <code>writeBase64</code>, <code>listDir</code>, <code>exists</code>, <code>getModuleFilePath</code></td>
-              <td><code>files</code></td>
-            </tr>
-            <tr>
-              <td><code>toolkit.shell</code></td>
-              <td><code>runPowerShell</code>, <code>runPowerShellFile</code>, <code>runCommand</code></td>
-              <td><code>shell</code></td>
-            </tr>
-            <tr>
-              <td><code>toolkit.shell</code></td>
-              <td><code>launch</code> (external EXEs/PuTTY/URLs/terminals), <code>openInExplorer</code></td>
-              <td><code>launch</code></td>
-            </tr>
-            <tr>
-              <td><code>toolkit.storage</code></td>
-              <td><code>get</code>, <code>set</code>, <code>delete</code>, <code>getAll</code>, <code>clear</code> (portable per-module JSON)</td>
-              <td><code>storage</code> (default)</td>
-            </tr>
-            <tr>
-              <td><code>toolkit.clipboard</code></td>
-              <td><code>copy</code>, <code>read</code></td>
-              <td><code>clipboard</code> (default)</td>
-            </tr>
-            <tr>
-              <td><code>toolkit.app</code></td>
-              <td><code>getInfo</code>, <code>getTheme</code>, <code>onThemeChange</code>, <code>toast</code>, <code>setTabBadge</code></td>
-              <td>none</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    `;
-    openModal("modalGuide");
-  }
-
   // --- Messages from Module Iframes ---
 
   window.addEventListener("message", (event) => {
@@ -896,8 +748,6 @@
     document.getElementById("btnSyncTop").addEventListener("click", openSyncModal);
     document.getElementById("btnManageTop").addEventListener("click", openManageModal);
     document.getElementById("btnRefreshTop").addEventListener("click", () => refreshModules(true));
-    document.getElementById("btnGuideTop").addEventListener("click", openGuideModal);
-    document.getElementById("btnThemeTop").addEventListener("click", toggleTheme);
 
     document.getElementById("btnSyncHero").addEventListener("click", openSyncModal);
     document.getElementById("btnManageHero").addEventListener("click", openManageModal);
