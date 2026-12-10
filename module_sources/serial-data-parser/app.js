@@ -529,6 +529,7 @@
               <span class="ind-arrow ${homePoss ? "lit" : ""}">◀</span>
               <span class="sb-label">HOME</span>
               <span class="ind-badge ${d.homeBonus ? "lit-amber" : ""}">BONUS</span>
+              <span class="ind-badge ${d.homeDoubleBonus ? "lit-red" : ""}">D-BONUS</span>
             </div>
             <div class="led-well">
               <span class="led-digit led-score ${dimClass("homeScore")}">${esc(valOr("homeScore", "--"))}</span>
@@ -564,6 +565,7 @@
 
           <div class="sb-team-col">
             <div class="sb-team-header">
+              <span class="ind-badge ${d.guestDoubleBonus ? "lit-red" : ""}">D-BONUS</span>
               <span class="ind-badge ${d.guestBonus ? "lit-amber" : ""}">BONUS</span>
               <span class="sb-label">GUEST</span>
               <span class="ind-arrow ${guestPoss ? "lit" : ""}">▶</span>

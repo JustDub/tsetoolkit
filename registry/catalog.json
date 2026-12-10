@@ -1,12 +1,12 @@
 {
   "name": "Formetco TSE Toolkit \u2014 Official GitHub Registry",
   "repository": "https://github.com/JustDub/tsetoolkit",
-  "updatedAt": "2026-12-09T15:36:36Z",
+  "updatedAt": "2026-12-10T23:35:35Z",
   "modules": [
     {
       "id": "serial-data-parser",
       "name": "Serial Data Parser",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "description": "Connect to a USB-to-Serial adapter and parse live scoreboard data from major sports consoles onto an interactive LED scoreboard.",
       "category": "Sports & Diagnostics",
       "author": "Formetco TSE",
@@ -32,9 +32,9 @@
         "files"
       ],
       "minToolkitVersion": "1.0.0",
-      "downloadUrl": "packages/serial-data-parser-v1.0.0.zip",
-      "sha256": "d1b498ca2f8a4b5d4b151e4fe966d7f34ec4c2074575ef264e3018e93791a148",
-      "publishedAt": "2026-12-09T15:36:36Z"
+      "downloadUrl": "packages/serial-data-parser-v1.1.0.zip",
+      "sha256": "de97ad8407c4b3db91b07b3e385d5ba7d2c0683bfdfa875fbcf08ff78aeab1fa",
+      "publishedAt": "2026-12-10T23:35:35Z"
     }
   ]
 }

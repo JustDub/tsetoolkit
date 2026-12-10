@@ -49,13 +49,75 @@ window.ScoreboardParsers = (function () {
     return sum.toString(16).toUpperCase().padStart(2, "0");
   }
 
+  function calcXorChecksum(bytes) {
+    let xor = 0;
+    for (let i = 0; i < bytes.length; i++) {
+      xor ^= bytes[i];
+    }
+    return xor & 0xff;
+  }
+
+  function decodeOesProByOffsetMap(payloadBytes, offsetMap) {
+    const asciiText = bytesToAscii(payloadBytes);
+    const fields = {};
+    Object.entries(offsetMap).forEach(([key, spec]) => {
+      const off = Number(spec.offset) || 0;
+      const len = Number(spec.length) || 0;
+      if (len <= 0 || off < 0 || off >= payloadBytes.length) return;
+      const sliceBytes = payloadBytes.slice(off, off + len);
+      let isPrintableAscii = true;
+      for (let i = 0; i < sliceBytes.length; i++) {
+        if (sliceBytes[i] < 0x20 || sliceBytes[i] > 0x7e) {
+          isPrintableAscii = false;
+          break;
+        }
+      }
+      if (isPrintableAscii) {
+        fields[key] = normalizeFieldValue(key, asciiText.slice(off, off + len));
+      } else if (sliceBytes.length === 1) {
+        const b = sliceBytes[0];
+        if (key === "horn" || key === "homeBonus" || key === "guestBonus" || key === "homeDoubleBonus" || key === "guestDoubleBonus") {
+          fields[key] = b !== 0;
+        } else if (key === "possession" || key === "serve") {
+          fields[key] = b === 1 ? "H" : b === 2 ? "G" : "";
+        } else if (key === "inningHalf") {
+          fields[key] = b === 1 ? "T" : b === 2 ? "B" : "";
+        } else {
+          fields[key] = String(b);
+        }
+      } else {
+        // Multi-byte binary numeric / BCD fallback
+        const digits = Array.from(sliceBytes)
+          .map((b) => (b >= 0x30 && b <= 0x39 ? String.fromCharCode(b) : b <= 99 ? String(b) : ""))
+          .join("");
+        fields[key] = normalizeFieldValue(key, digits);
+      }
+    });
+    return fields;
+  }
+
+  const OES_PRO_SPORT_CODE = {
+    football: 0x46,    // 'F'
+    basketball: 0x42,  // 'B'
+    baseball: 0x41,    // 'A'
+    soccer: 0x53,      // 'S'
+    hockey: 0x48,      // 'H'
+    volleyball: 0x56,  // 'V'
+  };
+
   function normalizeFieldValue(key, raw) {
     const trimmed = String(raw ?? "").trim();
     if (!trimmed) return "";
 
-    if (key === "horn" || key === "homeBonus" || key === "guestBonus") {
+    if (
+      key === "horn" ||
+      key === "homeBonus" ||
+      key === "guestBonus" ||
+      key === "homeDoubleBonus" ||
+      key === "guestDoubleBonus"
+    ) {
       const u = trimmed.toUpperCase();
-      return u === "1" || u === "Y" || u === "T" || u === "H" || u === "B" || u === "*" || u === "ON" || u === "TRUE";
+      return u === "1" || u === "Y" || u === "T" || u === "H" || u === "B" || u === "D" || u === "*" || u === "ON" || u === "TRUE";
     }
     if (key === "possession" || key === "serve") {
       const u = trimmed.toUpperCase();
@@ -123,6 +185,12 @@ window.ScoreboardParsers = (function () {
     hbonus: "homeBonus",
     guestbonus: "guestBonus",
     gbonus: "guestBonus",
+    homedoublebonus: "homeDoubleBonus",
+    hdoublebonus: "homeDoubleBonus",
+    hdbonus: "homeDoubleBonus",
+    guestdoublebonus: "guestDoubleBonus",
+    gdoublebonus: "guestDoubleBonus",
+    gdbonus: "guestDoubleBonus",
     down: "down",
     togo: "toGo",
     ydstogo: "toGo",
@@ -254,6 +322,7 @@ window.ScoreboardParsers = (function () {
 
       if (this.protocol === "daktronics_rtd") return this._extractDaktronics();
       if (this.protocol === "oes_std") return this._extractOes();
+      if (this.protocol === "oes_pro") return this._extractOesPro();
       if (this.protocol === "stx_etx") return this._extractStxEtx();
       return this._extractGeneric();
     }
@@ -368,6 +437,86 @@ window.ScoreboardParsers = (function () {
           payloadAscii: payloadStr,
           checksumOk: true,
           meta: `OES Std (${payloadBytes.length}B)`,
+          fields: { ...this.state },
+        });
+      }
+      return packets;
+    }
+
+    _extractOesPro() {
+      const packets = [];
+      while (true) {
+        const startIdx = this.rxBuffer.indexOf(OES_START);
+        if (startIdx === -1) {
+          // Support STX/ETX or CR/LF fallback if routed through an OES serial converter
+          if (this.rxBuffer.includes(STX) && this.rxBuffer.includes(ETX)) {
+            return this._extractStxEtx();
+          }
+          const crIdx = this.rxBuffer.indexOf(CR);
+          if (crIdx !== -1 && crIdx > 4) {
+            const rawLine = this.rxBuffer.slice(0, crIdx + 1);
+            this.rxBuffer = this.rxBuffer.slice(crIdx + 1);
+            const payloadBytes = rawLine.slice(0, -1);
+            const ascii = bytesToAscii(payloadBytes);
+            const fields = tryParseKeyValueOrJson(ascii) || decodeOesProByOffsetMap(payloadBytes, this.offsetMap);
+            Object.assign(this.state, fields);
+            packets.push({
+              rawBytes: new Uint8Array(rawLine),
+              payloadAscii: ascii,
+              checksumOk: null,
+              meta: `OES Pro Line (${rawLine.length}B)`,
+              fields: { ...this.state },
+            });
+            continue;
+          }
+          break;
+        }
+
+        const crIdx = this.rxBuffer.indexOf(CR, startIdx + 1);
+        if (crIdx === -1) {
+          if (startIdx > 0) this.rxBuffer = this.rxBuffer.slice(startIdx);
+          break;
+        }
+
+        const rawFrame = this.rxBuffer.slice(startIdx, crIdx + 1);
+        this.rxBuffer = this.rxBuffer.slice(crIdx + 1);
+
+        // OES Pro framed packet: [0x80, sportCode, 'P' (0x50), ...payload..., chkHex(2)?, 0x0D]
+        // Also cleanly handles compact [0x80, ...payload..., 0x0D] Pro packets.
+        let payloadStart = 1;
+        let payloadEnd = rawFrame.length - 1;
+        let checksumOk = null;
+        let sportTag = "";
+
+        if (rawFrame.length >= 6 && rawFrame[2] === 0x50) {
+          sportTag = String.fromCharCode(rawFrame[1]);
+          payloadStart = 3;
+          // Check trailing 2-byte ASCII hex XOR checksum before 0x0D
+          const chkRegion = rawFrame.slice(rawFrame.length - 3, rawFrame.length - 1);
+          const chkStr = bytesToAscii(chkRegion).toUpperCase();
+          if (/^[0-9A-F]{2}$/.test(chkStr)) {
+            const expected = calcXorChecksum(rawFrame.slice(0, rawFrame.length - 3))
+              .toString(16)
+              .toUpperCase()
+              .padStart(2, "0");
+            checksumOk = chkStr === expected;
+            payloadEnd = rawFrame.length - 3;
+          }
+        } else if (rawFrame.length > 3 && rawFrame[1] < 32) {
+          payloadStart = 2;
+        }
+
+        const payloadBytes = rawFrame.slice(payloadStart, Math.max(payloadStart, payloadEnd));
+        const payloadStr = bytesToAscii(payloadBytes);
+        const extracted =
+          tryParseKeyValueOrJson(payloadStr) || decodeOesProByOffsetMap(payloadBytes, this.offsetMap);
+        Object.assign(this.state, extracted);
+
+        packets.push({
+          rawBytes: new Uint8Array(rawFrame),
+          payloadAscii: payloadStr,
+          checksumOk,
+          meta: `OES Pro${sportTag ? ` [${sportTag}]` : ""} (${payloadBytes.length}B)`,
           fields: { ...this.state },
         });
       }
@@ -554,6 +703,8 @@ window.ScoreboardParsers = (function () {
         possession: this.poss,
         homeBonus: "1",
         guestBonus: " ",
+        homeDoubleBonus: this.tickCount % 14 >= 7 ? "1" : " ",
+        guestDoubleBonus: " ",
         down: String(this.down),
         toGo: String(this.toGo).padStart(2, " "),
         ballOn: String(this.ballOn).padStart(2, " "),
@@ -636,6 +787,22 @@ window.ScoreboardParsers = (function () {
         const frame = new Uint8Array(payload.length + 2);
         frame[0] = OES_START;
         frame.set(payload, 1);
+        frame[frame.length - 1] = CR;
+        return frame;
+      }
+
+      if (this.protocol === "oes_pro") {
+        const payload = asciiToBytes(this._buildFixedPayload(values, this.offsetMap));
+        const sportCode = OES_PRO_SPORT_CODE[this.sportId] || 0x46;
+        const body = new Uint8Array(3 + payload.length);
+        body[0] = OES_START;
+        body[1] = sportCode;
+        body[2] = 0x50; // 'P' Pro protocol frame identifier
+        body.set(payload, 3);
+        const chkHex = asciiToBytes(calcXorChecksum(body).toString(16).toUpperCase().padStart(2, "0"));
+        const frame = new Uint8Array(body.length + 2 + 1);
+        frame.set(body, 0);
+        frame.set(chkHex, body.length);
         frame[frame.length - 1] = CR;
         return frame;
       }
