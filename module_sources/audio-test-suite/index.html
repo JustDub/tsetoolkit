@@ -235,25 +235,54 @@
       <header class="player-header">
         <div class="player-title-row">
           <span class="tag">MUSIC &amp; REFERENCE PLAYER</span>
+          <span class="sync-badge" id="valSyncStatus">Synced with GitHub</span>
           <span class="library-stats" id="valLibraryStats">0 tracks loaded</span>
         </div>
 
         <div class="player-upload-actions">
-          <input id="fileAudioInput" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.webm" multiple style="display:none;" />
-          <button id="btnUploadTracks" class="btn btn-primary">+ Upload Audio Files</button>
-          <button id="btnClearUploads" class="btn" title="Remove all locally uploaded audio files from this PC">Clear Uploads</button>
+          <input id="fileSharedInput" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.webm" multiple style="display:none;" />
+          <input id="fileLocalInput" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.webm" multiple style="display:none;" />
+          <button id="btnSyncLibrary" class="btn" title="Refresh shared team tracks synced with GitHub">↻ Sync Library</button>
+          <button id="btnUploadShared" class="btn btn-primary" title="Upload audio file(s) to GitHub so everyone using the app receives them">☁ Upload to Team (GitHub)</button>
+          <button id="btnUploadLocal" class="btn" title="Add audio file(s) locally on this PC only">+ Local File</button>
+          <button id="btnToggleKeyDrawer" class="btn" title="Configure your GitHub Upload Key for sharing tracks with the team">Upload Key</button>
         </div>
       </header>
+
+      <!-- Collapsible GitHub Upload Key Setup Drawer -->
+      <div class="key-drawer" id="keyDrawer" style="display:none;">
+        <div class="key-drawer-inner">
+          <div class="key-drawer-info">
+            <strong>GitHub Team Upload Key</strong>
+            <span>
+              Anyone can sync &amp; play shared tracks with no key. To <strong>upload or remove</strong> shared team tracks, paste a Fine-Grained GitHub Personal Access Token (with <code>Contents: Read &amp; Write</code> permission) once — stored locally on this PC only.
+            </span>
+          </div>
+          <div class="key-drawer-form">
+            <input id="inpUploaderName" type="text" class="input" placeholder="Your Name / Initials (e.g. J. Greer)" style="max-width:210px;" />
+            <input id="inpUploadToken" type="password" class="input mono-input" placeholder="github_pat_..." />
+            <button id="btnSaveUploadKey" class="btn btn-primary">Verify &amp; Save</button>
+            <button id="btnClearUploadKey" class="btn">Clear Key</button>
+            <button id="btnCloseKeyDrawer" class="btn btn-icon" title="Close">×</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Transfer / Sync Status Bar -->
+      <div class="transfer-bar" id="transferBar" style="display:none;">
+        <span class="transfer-dot"></span>
+        <span id="transferText">Syncing with GitHub...</span>
+      </div>
 
       <!-- Now Playing & Transport Bar -->
       <div class="now-playing-deck">
         <div class="np-info-row">
           <div class="np-track-meta">
             <div class="np-title" id="npTitle">No Track Selected</div>
-            <div class="np-sub" id="npSub">Select a track from the playlist or upload MP3 / WAV / FLAC / M4A files</div>
+            <div class="np-sub" id="npSub">Select a track from the playlist, sync team tracks from GitHub, or upload audio files</div>
           </div>
           <div class="np-badge-wrap">
-            <span class="source-badge" id="npSourceBadge" style="display:none;">LIBRARY</span>
+            <span class="source-badge" id="npSourceBadge" style="display:none;">SYNCED</span>
           </div>
         </div>
 
@@ -285,15 +314,15 @@
         <div class="playlist-filter-bar">
           <div class="playlist-tabs" id="playlistTabs">
             <button class="ptab active" data-filter="all">All Tracks</button>
-            <button class="ptab" data-filter="library">Shared Library</button>
-            <button class="ptab" data-filter="uploaded">My Uploads</button>
+            <button class="ptab" data-filter="shared">Team Synced (GitHub)</button>
+            <button class="ptab" data-filter="local">Local Only</button>
           </div>
-          <span class="drop-hint">Tip: Drag &amp; drop audio files anywhere on this player to upload</span>
+          <span class="drop-hint" id="dropHintText">Tip: Drag &amp; drop MP3 / WAV / FLAC / M4A files here</span>
         </div>
 
         <div class="playlist-list" id="playlistList">
           <div class="playlist-empty">
-            No tracks yet. Click <strong>+ Upload Audio Files</strong> (or drag &amp; drop MP3/WAV/FLAC/M4A files here), or send song files in chat to bundle them into the shared toolkit library.
+            No tracks yet. Click <strong>☁ Upload to Team (GitHub)</strong> to share songs with everyone using the app, or <strong>+ Local File</strong> to play audio locally on this PC.
           </div>
         </div>
       </div>
