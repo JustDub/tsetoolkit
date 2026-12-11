@@ -29,9 +29,16 @@
         </div>
 
         <div class="field col-direct">
-          <label for="inpDirectIp">Direct Connect IP (Optional)</label>
+          <label for="inpDirectIp">Direct Connect IP &amp; Protocol</label>
           <div class="input-group">
             <input id="inpDirectIp" type="text" class="input mono-input" placeholder="e.g. 192.168.0.10" />
+            <select id="selDirectProto" class="select" style="max-width:132px;" title="Processor protocol family">
+              <option value="auto" selected>Auto Detect</option>
+              <option value="hseries">H-Series :6000</option>
+              <option value="coex">COEX :8001</option>
+              <option value="mars">Mars/VX :5200</option>
+              <option value="mars15200">VX Pro :15200</option>
+            </select>
             <button id="btnDirectConnect" class="btn" title="Probe a specific NovaStar processor IP directly">Connect</button>
           </div>
         </div>
@@ -109,6 +116,7 @@
             </div>
 
             <div class="hw-sync-actions">
+              <button id="btnOpenWebUi" class="btn" style="display:none;" title="Open H-Series / processor Web UI in browser">Open Web UI</button>
               <button id="btnReadHardware" class="btn btn-hw-read" title="Pull latest configuration, board layout, brightness, I/O status, and thermal/power data from the processor">
                 ⬇ Read from Hardware
               </button>
@@ -120,6 +128,18 @@
               </button>
             </div>
           </header>
+
+          <!-- H-SERIES MULTI-SCREEN & PRESET BAR (visible for H2 / H5 / H9 / H15 / H20) -->
+          <section class="hseries-bar" id="hseriesBar" style="display:none;">
+            <div class="hs-bar-group">
+              <span class="hs-bar-label">H-SERIES SCREEN</span>
+              <select id="selHScreen" class="select select-sm" style="min-width:225px;"></select>
+            </div>
+            <div class="hs-bar-group hs-presets-wrap">
+              <span class="hs-bar-label">PRESET RECALL</span>
+              <div class="hs-preset-btns" id="hPresetBtns"></div>
+            </div>
+          </section>
 
           <!-- Quick Vitals Strip -->
           <section class="vitals-strip">
@@ -158,6 +178,7 @@
           <!-- Workbench Navigation Tabs -->
           <nav class="wb-tabs" id="wbTabs">
             <button class="wb-tab active" data-tab="controls">Controls, Mapping &amp; Test Patterns</button>
+            <button class="wb-tab" data-tab="hseries" id="tabBtnHSeries" style="display:none;">H-Series Layers &amp; Card Slots</button>
             <button class="wb-tab" data-tab="layout">Board Layout &amp; Topology</button>
             <button class="wb-tab" data-tab="io">Inputs &amp; Outputs</button>
             <button class="wb-tab" data-tab="telemetry">Power &amp; Thermal Health</button>
@@ -309,6 +330,30 @@
             </div>
           </section>
 
+          <!-- TAB H-SERIES: MULTI-LAYER WINDOWING & MODULAR CHASSIS SLOTS -->
+          <section class="tab-panel" id="tab-hseries">
+            <div class="hs-workspace-grid">
+              <div class="panel-card">
+                <div class="card-head">
+                  <h3>Active Screen Layers &amp; PIP Windows</h3>
+                  <button id="btnAddHLayer" class="btn btn-primary" style="height:28px;font-size:11.5px;">+ Add Layer</button>
+                </div>
+                <p class="card-sub">
+                  Edit layer input routing (`W0506`) and window pixel coordinates (`W0502`) on the selected H-Series screen, then click <strong>Apply</strong> or <strong>Send to Hardware</strong>.
+                </p>
+                <div class="hs-layers-list" id="hLayersList"></div>
+              </div>
+
+              <div class="panel-card">
+                <div class="card-head">
+                  <h3>Modular Chassis Card Slots &amp; Dual PSUs</h3>
+                  <span class="io-summary-pill" id="valHSlotsSummary">—</span>
+                </div>
+                <div class="hs-slots-list" id="hSlotsList"></div>
+              </div>
+            </div>
+          </section>
+
           <!-- TAB 2: BOARD LAYOUT & CABINET TOPOLOGY -->
           <section class="tab-panel" id="tab-layout">
             <div class="layout-toolbar">
@@ -430,8 +475,8 @@
           <!-- TAB 5: PROTOCOL CONSOLE & RAW PACKET INSPECTOR -->
           <section class="tab-panel" id="tab-console">
             <div class="console-send-bar">
-              <input id="inpRawHex" type="text" class="input mono-input" placeholder="Raw NovaStar Hex (e.g. 55 AA 00 00 FE 00 00 00 00 00 00 00 02 00 00 00 02 00 57 56)" />
-              <button id="btnSendRawHex" class="btn btn-primary">Send Raw Frame</button>
+              <input id="inpRawHex" type="text" class="input mono-input" placeholder='Mars Hex (55 AA ... 57 56) or H-Series JSON ([{"cmd":"W0201","deviceId":0,"screenId":0,"presetId":1}])' />
+              <button id="btnSendRawHex" class="btn btn-primary">Send Frame</button>
               <button id="btnClearConsole" class="btn">Clear Log</button>
             </div>
             <div class="console-log" id="consoleLog"></div>

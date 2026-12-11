@@ -29,6 +29,7 @@
   const inpStartIp = document.getElementById("inpStartIp");
   const inpEndIp = document.getElementById("inpEndIp");
   const inpDirectIp = document.getElementById("inpDirectIp");
+  const selDirectProto = document.getElementById("selDirectProto");
   const btnDirectConnect = document.getElementById("btnDirectConnect");
   const inpSiteName = document.getElementById("inpSiteName");
   const schoolLogoPreview = document.getElementById("schoolLogoPreview");
@@ -51,9 +52,20 @@
   const procProtoBadge = document.getElementById("procProtoBadge");
   const procStateBadge = document.getElementById("procStateBadge");
   const procMetaLine = document.getElementById("procMetaLine");
+  const btnOpenWebUi = document.getElementById("btnOpenWebUi");
   const btnReadHardware = document.getElementById("btnReadHardware");
   const btnSendHardware = document.getElementById("btnSendHardware");
   const btnSaveFlash = document.getElementById("btnSaveFlash");
+
+  // H-Series Specific DOM
+  const hseriesBar = document.getElementById("hseriesBar");
+  const selHScreen = document.getElementById("selHScreen");
+  const hPresetBtns = document.getElementById("hPresetBtns");
+  const tabBtnHSeries = document.getElementById("tabBtnHSeries");
+  const btnAddHLayer = document.getElementById("btnAddHLayer");
+  const hLayersList = document.getElementById("hLayersList");
+  const valHSlotsSummary = document.getElementById("valHSlotsSummary");
+  const hSlotsList = document.getElementById("hSlotsList");
 
   const vitDisplayMode = document.getElementById("vitDisplayMode");
   const vitMappingState = document.getElementById("vitMappingState");
@@ -282,13 +294,14 @@
       toolkit.app.toast("Enter a valid IPv4 address (e.g. 192.168.0.10).", "warning");
       return;
     }
+    const forcedProto = selDirectProto.value || "auto";
     btnDirectConnect.disabled = true;
     btnDirectConnect.textContent = "Probing...";
-    addLog("info", `Direct probing NovaStar ports (8001, 5200, 15200) on ${ip}...`);
+    addLog("info", `Direct probing NovaStar (${forcedProto}) on ${ip}...`);
     try {
-      const proc = await Engine.probeSingleProcessor(ip, [8001, 5200, 15200], "", addLog);
+      const proc = await Engine.probeSingleProcessor(ip, null, "", addLog, forcedProto);
       if (!proc) {
-        toolkit.app.toast(`No NovaStar processor responded on ${ip} (checked ports 8001, 5200, 15200).`, "warning", 4500);
+        toolkit.app.toast(`No NovaStar processor responded on ${ip} (checked H-Series :6000, COEX :8001, Mars/VX :5200/:15200).`, "warning", 4500);
         return;
       }
       const idx = state.processors.findIndex((p) => p.ip === proc.ip && p.port === proc.port);
@@ -310,12 +323,12 @@
     state.processors = Engine.buildSimulatedFleet();
     state.selectedProcId = state.processors[0].id;
     state.selectedCabId = state.processors[0].cabinets[0]?.id || null;
-    valScanStatus.textContent = "Simulation Mode — 3 stadium NovaStar processors loaded";
-    addLog("info", "Loaded simulated stadium NovaStar fleet (VX1000, MX40 Pro COEX, MCTRL4K).");
+    valScanStatus.textContent = "Simulation Mode — 4 stadium NovaStar processors loaded";
+    addLog("info", "Loaded simulated stadium NovaStar fleet (H9 Enhanced, VX1000, MX40 Pro COEX, MCTRL4K).");
     renderFleet();
     renderWorkbench();
     toolkit.app.setTabBadge("SIM");
-    toolkit.app.toast("Loaded 3 simulated NovaStar processors (VX1000, MX40 Pro, MCTRL4K).", "info");
+    toolkit.app.toast("Loaded 4 simulated NovaStar processors (H9 Enhanced, VX1000, MX40 Pro, MCTRL4K).", "info");
   }
 
   // --- Render Fleet Rail ---
@@ -342,7 +355,7 @@
               <span class="fleet-model">${esc(p.model)}</span>
               <span class="fleet-status-dot"></span>
             </div>
-            <div class="fleet-ip">${esc(p.ip)}:${p.port} • ${esc(p.protocol === "coex" ? "COEX" : "Mars/VX")}</div>
+            <div class="fleet-ip">${esc(p.ip)}:${p.port} • ${esc(p.protocol === "hseries" ? "H-Series" : p.protocol === "coex" ? "COEX" : "Mars/VX")}</div>
             <div class="fleet-sub">
               <span>${p.layout.totalW}×${p.layout.totalH} (${activeOut}P)</span>
               <span>${p.brightnessPct}% • ${peakT.toFixed(0)}°C</span>
@@ -376,12 +389,24 @@
     workbenchEmpty.style.display = "none";
     workbenchActive.style.display = "block";
 
-    // Banner
+    // Banner & H-Series visibility
+    const isHSeries = proc.protocol === "hseries";
     procName.textContent = proc.name;
     procProtoBadge.textContent = proc.protocolLabel;
     procStateBadge.textContent = proc.simulated ? "SIMULATED" : "ONLINE";
     procStateBadge.className = proc.simulated ? "state-badge sim" : "state-badge";
     procMetaLine.textContent = `IP ${proc.ip}:${proc.port}  •  MAC ${proc.mac || "—"}  •  FW ${proc.firmware}  •  SN ${proc.serial || "—"}`;
+    btnOpenWebUi.style.display = isHSeries || proc.protocol === "coex" ? "inline-flex" : "none";
+    hseriesBar.style.display = isHSeries ? "flex" : "none";
+    tabBtnHSeries.style.display = isHSeries ? "inline-block" : "none";
+    if (!isHSeries && state.activeTab === "hseries") {
+      state.activeTab = "controls";
+      document.querySelectorAll("#wbTabs .wb-tab").forEach((t) => t.classList.toggle("active", t.getAttribute("data-tab") === "controls"));
+      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === "tab-controls"));
+    }
+    if (isHSeries) {
+      renderHSeriesSection(proc);
+    }
 
     // Vitals Strip
     const activeIn = (proc.inputs || []).find((i) => i.selected) || (proc.inputs || []).find((i) => i.active);
@@ -442,6 +467,132 @@
 
     // Tab 4: Power & Thermal Telemetry
     renderTelemetry(proc);
+  }
+
+  function renderHSeriesSection(proc) {
+    const screens = proc.screens || [];
+    const activeScr = screens.find((s) => s.id === proc.activeScreenId) || screens[0];
+
+    selHScreen.innerHTML = screens
+      .map(
+        (s) =>
+          `<option value="${s.id}" ${s.id === proc.activeScreenId ? "selected" : ""}>${esc(s.name)} (${s.layout.totalW}×${s.layout.totalH})</option>`
+      )
+      .join("");
+
+    const curPresetId = activeScr?.activePresetId ?? 1;
+    hPresetBtns.innerHTML = (proc.presets || [])
+      .map(
+        (pr) =>
+          `<button class="preset-btn ${pr.id === curPresetId ? "active" : ""}" data-h-preset="${pr.id}">P${pr.id}: ${esc(pr.name)}</button>`
+      )
+      .join("");
+
+    hPresetBtns.querySelectorAll("[data-h-preset]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const pid = Number(btn.getAttribute("data-h-preset"));
+        await Engine.recallHSeriesPreset(proc, pid, addLog);
+        renderWorkbench();
+        toolkit.app.toast(`Recalled H-Series Preset #${pid} on ${activeScr?.name || "Screen 1"}.`, "success", 2200);
+      });
+    });
+
+    // Layers List
+    const layers = activeScr?.layers || [];
+    if (!layers.length) {
+      hLayersList.innerHTML = `<div class="fleet-empty">No active layers on this screen. Click <strong>+ Add Layer</strong> to open a video window.</div>`;
+    } else {
+      hLayersList.innerHTML = layers
+        .map((l) => {
+          const inputOpts = (proc.inputs || [])
+            .map((inp) => `<option value="${esc(inp.id)}" ${inp.id === l.inputId ? "selected" : ""}>${esc(inp.name)}${inp.active ? " ●" : " (Off)"}</option>`)
+            .join("");
+          return `
+            <div class="layer-card" data-layer-id="${l.id}">
+              <div class="layer-head">
+                <span class="layer-title">${esc(l.name)} (Z${l.zOrder})</span>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn btn-primary" style="height:26px;font-size:11px;" data-layer-apply="${l.id}">Apply</button>
+                  <button class="btn" style="height:26px;font-size:11px;color:#fca5a5;" data-layer-del="${l.id}">Close</button>
+                </div>
+              </div>
+              <div class="layer-grid">
+                <div class="field">
+                  <label>Input Source</label>
+                  <select class="select" data-lfield="inputId">${inputOpts}</select>
+                </div>
+                <div class="field">
+                  <label>X (px)</label>
+                  <input type="number" class="input mono-input" data-lfield="x" value="${l.x}" />
+                </div>
+                <div class="field">
+                  <label>Y (px)</label>
+                  <input type="number" class="input mono-input" data-lfield="y" value="${l.y}" />
+                </div>
+                <div class="field">
+                  <label>Width</label>
+                  <input type="number" class="input mono-input" data-lfield="w" value="${l.w}" />
+                </div>
+                <div class="field">
+                  <label>Height</label>
+                  <input type="number" class="input mono-input" data-lfield="h" value="${l.h}" />
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      hLayersList.querySelectorAll("[data-layer-apply]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const lid = Number(btn.getAttribute("data-layer-apply"));
+          const card = btn.closest(".layer-card");
+          const updates = {
+            inputId: card.querySelector('[data-lfield="inputId"]').value,
+            x: Number(card.querySelector('[data-lfield="x"]').value) || 0,
+            y: Number(card.querySelector('[data-lfield="y"]').value) || 0,
+            w: Math.max(64, Number(card.querySelector('[data-lfield="w"]').value) || 640),
+            h: Math.max(64, Number(card.querySelector('[data-lfield="h"]').value) || 360),
+          };
+          await Engine.updateHSeriesLayer(proc, lid, updates, addLog);
+          renderWorkbench();
+          toolkit.app.toast(`Updated H-Series Layer #${lid} on hardware.`, "success", 2000);
+        });
+      });
+
+      hLayersList.querySelectorAll("[data-layer-del]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const lid = Number(btn.getAttribute("data-layer-del"));
+          await Engine.removeHSeriesLayer(proc, lid, addLog);
+          renderWorkbench();
+          toolkit.app.toast(`Closed Layer #${lid}.`, "info", 1800);
+        });
+      });
+    }
+
+    // Modular Card Slots List
+    const slots = proc.slots || [];
+    const totalSlotW = slots.filter((s) => !s.slot.startsWith("PSU")).reduce((a, s) => a + (s.powerW || 0), 0);
+    valHSlotsSummary.textContent = `${slots.length} Modules Installed • Chassis ~${totalSlotW}W`;
+    hSlotsList.innerHTML = slots
+      .map((s) => {
+        const bCls = s.slot.startsWith("PSU") ? "psu" : s.slot.startsWith("OUT") ? "out" : "";
+        const tCls = s.tempC >= 55 ? "temp-hot" : s.tempC >= 48 ? "temp-warn" : "temp-ok";
+        return `
+          <div class="slot-row">
+            <span class="slot-badge ${bCls}">${esc(s.slot)}</span>
+            <div class="io-left">
+              <span class="io-name">${esc(s.card)}</span>
+              <span class="io-detail">${esc(s.role)} • ${esc(s.activePorts)}</span>
+            </div>
+            <div class="slot-metrics">
+              <div class="${tCls}">${s.tempC.toFixed(1)}°C</div>
+              <div>${s.powerW} W • ${esc(s.status)}</div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
   }
 
   function renderBoardCanvas() {
@@ -734,6 +885,39 @@
         document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${id}`));
         if (id === "layout") setTimeout(renderBoardCanvas, 20);
       });
+    });
+
+    // Open Web UI & H-Series Screen / Add Layer
+    btnOpenWebUi.addEventListener("click", async () => {
+      const proc = currentProc();
+      if (!proc) return;
+      try {
+        await toolkit.shell.launch(`http://${proc.ip}`);
+      } catch (e) {
+        toolkit.app.toast(`Could not open browser: ${e.message}`, "error");
+      }
+    });
+
+    selHScreen.addEventListener("change", () => {
+      const proc = currentProc();
+      if (!proc || proc.protocol !== "hseries") return;
+      Engine.selectHSeriesScreen(proc, Number(selHScreen.value));
+      state.selectedCabId = proc.cabinets?.[0]?.id || null;
+      renderFleet();
+      renderWorkbench();
+    });
+
+    btnAddHLayer.addEventListener("click", async () => {
+      const proc = currentProc();
+      if (!proc || proc.protocol !== "hseries") return;
+      const activeInp = (proc.inputs || []).find((i) => i.active) || proc.inputs[0];
+      await Engine.addHSeriesLayer(
+        proc,
+        { inputId: activeInp?.id, x: 120, y: 80, w: Math.min(1280, proc.layout.totalW), h: Math.min(720, proc.layout.totalH) },
+        addLog
+      );
+      renderWorkbench();
+      toolkit.app.toast("Added new PIP layer to active H-Series screen.", "success", 2000);
     });
 
     // Read From Hardware / Send To Hardware / Save to Flash

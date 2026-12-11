@@ -1,13 +1,13 @@
 {
   "id": "novastar-diagnostics",
   "name": "NovaStar Diagnostics",
-  "version": "1.0.0",
-  "description": "Discover and troubleshoot NovaStar LED processors (VX, MCTRL, COEX MX, H-Series): trigger mapping, send test patterns, inspect board layouts, active/inactive I/O, brightness, Read/Send Hardware, and power/thermal telemetry with 4K JPG export.",
+  "version": "1.1.0",
+  "description": "Discover and troubleshoot NovaStar LED processors (H-Series H2/H5/H9/H15/H20, VX, MCTRL, COEX MX): multi-screen presets & layers, modular slots, mapping, test patterns, board layouts, active/inactive I/O, brightness, Read/Send Hardware, and power/thermal telemetry with 4K JPG export.",
   "category": "LED & Video Systems",
   "author": "Formetco TSE",
   "icon": "icon.svg",
   "entry": "index.html",
   "minToolkitVersion": "1.0.0",
-  "tags": ["novastar", "led", "vx1000", "vx600", "vx400", "mctrl4k", "mx40", "coex", "mapping", "test pattern", "brightness", "cabinet", "thermal"],
-  "permissions": ["shell", "network", "storage", "files", "clipboard"]
+  "tags": ["novastar", "led", "h-series", "h2", "h5", "h9", "h15", "vx1000", "vx600", "mctrl4k", "mx40", "coex", "mapping", "test pattern", "brightness", "cabinet", "thermal"],
+  "permissions": ["shell", "network", "launch", "storage", "files", "clipboard"]
 }

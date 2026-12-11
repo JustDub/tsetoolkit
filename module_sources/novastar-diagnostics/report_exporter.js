@@ -109,7 +109,11 @@ window.NovaStarReportExporter = (function () {
 
     ctx.fillStyle = "#a1a8b3";
     ctx.font = "600 34px 'Segoe UI', sans-serif";
-    const sub = `${proc.model} (${proc.ip}:${proc.port})  •  ${proc.protocolLabel}  •  FW ${proc.firmware}`;
+    const hScr = proc.protocol === "hseries" && Array.isArray(proc.screens)
+      ? proc.screens.find((s) => s.id === proc.activeScreenId)
+      : null;
+    const hExtra = hScr ? `  •  ${hScr.name} (Preset P${hScr.activePresetId || 1})` : "";
+    const sub = `${proc.model} (${proc.ip}:${proc.port})  •  ${proc.protocolLabel}  •  FW ${proc.firmware}${hExtra}`;
     ctx.fillText(clipText(ctx, sub, titleMaxW), titleX, 176);
 
     // 3. Processor Vitals Strip (340..540)
