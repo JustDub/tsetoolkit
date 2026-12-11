@@ -1,6 +1,6 @@
 /**
  * Formetco TSE — Audio Test Suite Controller
- * Signal Generators + GitHub-Synced Team Audio Library & Local Music Player.
+ * Signal Generators + Local Portable Storage Music Player.
  */
 (function () {
   "use strict";
@@ -20,15 +20,8 @@
     masterMuted: false,
     channelRoute: "stereo",
 
-    // GitHub Team Upload Key (stored locally via toolkit.storage)
-    uploadToken: "",
-    uploaderName: "",
-    busyTransfer: false,
-
-    // Playlist & Player state
-    sharedTracks: [],
-    localTracks: [],
-    filterTab: "all",
+    // Stored local tracks
+    tracks: [],
     currentTrackId: null,
     currentObjectUrl: null,
     isPlayingTrack: false,
@@ -86,27 +79,16 @@
   const rngSineGain = document.getElementById("rngSineGain");
   const btnSineToggle = document.getElementById("btnSineToggle");
 
-  // Music Player & GitHub Sync DOM
+  // Music Player DOM
   const playerDropZone = document.getElementById("playerDropZone");
-  const fileSharedInput = document.getElementById("fileSharedInput");
-  const fileLocalInput = document.getElementById("fileLocalInput");
-  const btnSyncLibrary = document.getElementById("btnSyncLibrary");
-  const btnUploadShared = document.getElementById("btnUploadShared");
-  const btnUploadLocal = document.getElementById("btnUploadLocal");
-  const btnToggleKeyDrawer = document.getElementById("btnToggleKeyDrawer");
-  const valSyncStatus = document.getElementById("valSyncStatus");
+  const fileAudioInput = document.getElementById("fileAudioInput");
+  const btnAddTracks = document.getElementById("btnAddTracks");
+  const btnRefreshFolder = document.getElementById("btnRefreshFolder");
+  const btnOpenStorageFolder = document.getElementById("btnOpenStorageFolder");
+  const btnClearTracks = document.getElementById("btnClearTracks");
   const valLibraryStats = document.getElementById("valLibraryStats");
-
-  const keyDrawer = document.getElementById("keyDrawer");
-  const inpUploaderName = document.getElementById("inpUploaderName");
-  const inpUploadToken = document.getElementById("inpUploadToken");
-  const btnSaveUploadKey = document.getElementById("btnSaveUploadKey");
-  const btnClearUploadKey = document.getElementById("btnClearUploadKey");
-  const btnCloseKeyDrawer = document.getElementById("btnCloseKeyDrawer");
-
   const transferBar = document.getElementById("transferBar");
   const transferText = document.getElementById("transferText");
-  const dropHintText = document.getElementById("dropHintText");
 
   const npTitle = document.getElementById("npTitle");
   const npSub = document.getElementById("npSub");
@@ -144,18 +126,8 @@
     return `${Math.round(f)} Hz`;
   }
 
-  function allTracks() {
-    return [...state.sharedTracks, ...state.localTracks];
-  }
-
-  function filteredTracks() {
-    if (state.filterTab === "shared") return state.sharedTracks;
-    if (state.filterTab === "local") return state.localTracks;
-    return allTracks();
-  }
-
   function getCurrentTrack() {
-    return allTracks().find((t) => t.id === state.currentTrackId) || null;
+    return state.tracks.find((t) => t.id === state.currentTrackId) || null;
   }
 
   function setTransferBanner(text) {
@@ -165,15 +137,6 @@
     } else {
       transferBar.style.display = "none";
     }
-  }
-
-  function updateKeyButtonUI() {
-    const hasKey = Boolean(state.uploadToken);
-    btnToggleKeyDrawer.textContent = hasKey ? "Upload Key ✓" : "Upload Key";
-    btnToggleKeyDrawer.classList.toggle("btn-key-ready", hasKey);
-    dropHintText.textContent = hasKey
-      ? "Tip: Drag & drop audio files here to upload & sync with GitHub"
-      : "Tip: Drag & drop audio files here to add locally (or set Upload Key to share via GitHub)";
   }
 
   // --- Active Sources Status Indicator ---
@@ -410,127 +373,71 @@
     }
   }
 
-  // --- GitHub Sync & Upload Flows ---
+  // --- Portable Local Storage Folder Track Operations ---
 
-  async function syncSharedFromGitHub(showToast = false) {
-    btnSyncLibrary.disabled = true;
+  async function refreshStoredTracks(showToast = false) {
     try {
-      const res = await Store.syncSharedLibrary(state.uploadToken);
-      state.sharedTracks = res.tracks || [];
-      if (res.offlineFallback) {
-        valSyncStatus.textContent = "Offline Cache";
-        valSyncStatus.className = "sync-badge offline";
-        if (showToast) {
-          toolkit.app.toast("Offline — showing cached shared tracks.", "warning");
-        }
-      } else {
-        valSyncStatus.textContent = "Synced with GitHub";
-        valSyncStatus.className = "sync-badge";
-        if (showToast) {
-          toolkit.app.toast(`Synced ${state.sharedTracks.length} shared team track(s) from GitHub.`, "success");
-        }
+      const list = await Store.listStoredTracks();
+      state.tracks = list;
+      if (state.currentTrackId && !state.tracks.some((t) => t.id === state.currentTrackId)) {
+        stopTrackPlayback();
+        resetLoadedAudioSrc();
+      }
+      if (!state.currentTrackId && state.tracks.length) {
+        state.currentTrackId = state.tracks[0].id;
       }
       renderPlaylist();
       updatePlayerTransportUI();
-    } finally {
-      btnSyncLibrary.disabled = false;
+      if (showToast) {
+        toolkit.app.toast(`Loaded ${state.tracks.length} track(s) from tool storage.`, "info");
+      }
+    } catch (e) {
+      toolkit.app.toast(`Could not read storage folder: ${e.message}`, "error");
     }
   }
 
-  async function handleSharedGitHubUploads(files) {
-    const list = Array.from(files || []).filter((f) => f && f.size > 0);
-    if (!list.length) return;
-    if (!state.uploadToken) {
-      keyDrawer.style.display = "block";
-      inpUploadToken.focus();
-      toolkit.app.toast("Enter your GitHub Upload Key first to upload tracks to the team library.", "warning", 4500);
-      return;
-    }
-
-    state.busyTransfer = true;
-    btnUploadShared.disabled = true;
-    btnSyncLibrary.disabled = true;
-    let uploadedCount = 0;
-
+  async function handleAddFiles(files) {
+    if (!files || !files.length) return;
+    btnAddTracks.disabled = true;
     try {
-      for (let i = 0; i < list.length; i++) {
-        const file = list[i];
-        const prefix = list.length > 1 ? `[${i + 1}/${list.length}] ` : "";
-        const track = await Store.uploadFileToGitHub(
-          file,
-          state.uploadToken,
-          state.uploaderName,
-          (msg) => setTransferBanner(prefix + msg)
-        );
-        state.sharedTracks = [...state.sharedTracks, track];
-        uploadedCount++;
-        if (!state.currentTrackId) state.currentTrackId = track.id;
-        renderPlaylist();
+      const added = await Store.importFilesToStorage(files, (msg) => setTransferBanner(msg));
+      if (!added.length) return;
+      await refreshStoredTracks(false);
+      if (!state.currentTrackId && added[0]) {
+        state.currentTrackId = added[0].id;
         updatePlayerTransportUI();
+        renderPlaylist();
       }
       toolkit.app.toast(
-        `Uploaded ${uploadedCount} track(s) to GitHub — teammates will see them on Sync Library!`,
+        `Saved ${added.length} audio file(s) into the tool's storage folder.`,
         "success",
-        4500
+        3000
       );
     } catch (e) {
-      toolkit.app.toast(e.message || "GitHub upload failed.", "error", 6000);
+      toolkit.app.toast(`Could not import audio file: ${e.message}`, "error", 5000);
     } finally {
       setTransferBanner("");
-      state.busyTransfer = false;
-      btnUploadShared.disabled = false;
-      btnSyncLibrary.disabled = false;
+      btnAddTracks.disabled = false;
     }
   }
 
-  async function handleLocalUploads(files) {
-    try {
-      const added = await Store.saveLocalFiles(files);
-      if (!added.length) return;
-      state.localTracks = [...state.localTracks, ...added];
-      if (!state.currentTrackId) state.currentTrackId = added[0].id;
-      renderPlaylist();
-      updatePlayerTransportUI();
-      toolkit.app.toast(`Added ${added.length} local audio file(s) (this PC only).`, "success");
-    } catch (e) {
-      toolkit.app.toast(`Local audio load failed: ${e.message}`, "error", 5000);
-    }
-  }
-
-  async function removeTrack(track) {
+  async function removeStoredTrack(track) {
     if (!track) return;
-    if (track.source === "shared") {
-      if (!state.uploadToken) {
-        keyDrawer.style.display = "block";
-        toolkit.app.toast("Configure your Upload Key to remove tracks from the shared GitHub library.", "warning");
-        return;
-      }
-      setTransferBanner(`Removing '${track.title}' from GitHub...`);
-      try {
-        await Store.deleteSharedTrackFromGitHub(track, state.uploadToken);
-        if (state.currentTrackId === track.id) {
-          stopTrackPlayback();
-          resetLoadedAudioSrc();
-        }
-        state.sharedTracks = state.sharedTracks.filter((t) => t.id !== track.id);
-        renderPlaylist();
-        updatePlayerTransportUI();
-        toolkit.app.toast(`Removed '${track.title}' from GitHub team library.`, "info");
-      } catch (e) {
-        toolkit.app.toast(`Delete failed: ${e.message}`, "error", 5000);
-      } finally {
-        setTransferBanner("");
-      }
-    } else {
+    try {
       if (state.currentTrackId === track.id) {
         stopTrackPlayback();
         resetLoadedAudioSrc();
       }
-      await Store.deleteLocalTrack(track.id);
-      state.localTracks = state.localTracks.filter((t) => t.id !== track.id);
+      await Store.deleteStoredTrack(track);
+      state.tracks = state.tracks.filter((t) => t.id !== track.id);
+      if (!state.currentTrackId && state.tracks.length) {
+        state.currentTrackId = state.tracks[0].id;
+      }
       renderPlaylist();
       updatePlayerTransportUI();
-      toolkit.app.toast(`Removed local track '${track.title}'.`, "info", 1800);
+      toolkit.app.toast(`Deleted '${track.title}' from tool storage.`, "info", 2000);
+    } catch (e) {
+      toolkit.app.toast(`Could not delete track: ${e.message}`, "error");
     }
   }
 
@@ -547,50 +454,34 @@
   // --- Music Player Rendering & Transport ---
 
   function renderPlaylist() {
-    const sharedCount = state.sharedTracks.length;
-    const localCount = state.localTracks.length;
-    valLibraryStats.textContent = `${sharedCount + localCount} track${sharedCount + localCount === 1 ? "" : "s"} (${sharedCount} team synced • ${localCount} local)`;
+    const count = state.tracks.length;
+    const totalBytes = state.tracks.reduce((acc, t) => acc + (t.sizeBytes || 0), 0);
+    valLibraryStats.textContent = `${count} track${count === 1 ? "" : "s"} stored${count ? ` (${Store.formatBytes(totalBytes)})` : ""}`;
 
-    const visible = filteredTracks();
-    if (!visible.length) {
+    if (!count) {
       playlistList.innerHTML = `
         <div class="playlist-empty">
-          ${
-            state.filterTab === "shared"
-              ? 'No shared team tracks on GitHub yet. Click <strong>☁ Upload to Team (GitHub)</strong> to upload a track so everyone using the app can sync and play it.'
-              : state.filterTab === "local"
-              ? 'No local audio files added yet. Click <strong>+ Local File</strong> to load MP3 / WAV / FLAC / M4A files on this PC.'
-              : 'No tracks yet. Click <strong>☁ Upload to Team (GitHub)</strong> to share songs with everyone using the app, or <strong>+ Local File</strong> to play audio locally on this PC.'
-          }
+          No audio files stored yet. Click <strong>+ Add Audio Files</strong> or drag &amp; drop MP3 / WAV / FLAC / M4A files here to copy them into the tool's storage folder.
         </div>
       `;
       return;
     }
 
-    playlistList.innerHTML = visible
+    playlistList.innerHTML = state.tracks
       .map((t, idx) => {
         const isCurrent = t.id === state.currentTrackId;
-        const isShared = t.source === "shared";
-        const badgeCls = isShared ? "library" : "uploaded";
-        const badgeTxt = isShared ? (t.cachedOffline ? "SYNCED • CACHED" : "SYNCED") : "LOCAL ONLY";
-        const metaParts = [t.format, t.sizeLabel].filter(Boolean).join(" • ");
+        const metaParts = [t.format, t.sizeLabel, "Copied to App Storage"].filter(Boolean).join(" • ");
         const idxIcon = isCurrent && state.isPlayingTrack ? "▶" : String(idx + 1);
-        const canRemove = !isShared || Boolean(state.uploadToken);
-
         return `
           <div class="track-row ${isCurrent ? "active" : ""}" data-track-id="${esc(t.id)}">
             <div class="track-index">${idxIcon}</div>
             <div class="track-info">
               <div class="track-name">${esc(t.title)}</div>
-              <div class="track-meta">${esc(t.artist)}${metaParts ? ` • ${esc(metaParts)}` : ""}</div>
+              <div class="track-meta">${esc(metaParts)}</div>
             </div>
-            <span class="source-badge ${badgeCls}">${badgeTxt}</span>
+            <span class="source-badge uploaded">STORED</span>
             <span class="track-dur">${t.durationSec ? formatTime(t.durationSec) : "--:--"}</span>
-            ${
-              canRemove
-                ? `<button class="btn btn-del-track" data-del-track="${esc(t.id)}" title="${isShared ? "Delete from GitHub team library" : "Remove local track"}">Remove</button>`
-                : `<span></span>`
-            }
+            <button class="btn btn-del-track" data-del-track="${esc(t.id)}" title="Delete copy from tool storage">Remove</button>
           </div>
         `;
       })
@@ -607,8 +498,8 @@
       btn.addEventListener("click", async (e) => {
         e.stopPropagation();
         const id = btn.getAttribute("data-del-track");
-        const track = allTracks().find((t) => t.id === id);
-        await removeTrack(track);
+        const track = state.tracks.find((t) => t.id === id);
+        await removeStoredTrack(track);
       });
     });
   }
@@ -617,14 +508,12 @@
     const track = getCurrentTrack();
     if (track) {
       npTitle.textContent = track.title;
-      npSub.textContent = `${track.artist}${track.format ? ` • ${track.format}` : ""}${track.sizeLabel ? ` • ${track.sizeLabel}` : ""}`;
+      npSub.textContent = `${track.format}${track.sizeLabel ? ` • ${track.sizeLabel}` : ""} • Saved in tool storage folder`;
       npSourceBadge.style.display = "inline-block";
-      npSourceBadge.className = `source-badge ${track.source === "shared" ? "library" : "uploaded"}`;
-      npSourceBadge.textContent = track.source === "shared" ? "SYNCED WITH GITHUB" : "LOCAL ONLY";
       rngTrackSeek.disabled = false;
     } else {
       npTitle.textContent = "No Track Selected";
-      npSub.textContent = "Select a track from the playlist, sync team tracks from GitHub, or upload audio files";
+      npSub.textContent = "Add MP3, WAV, FLAC, M4A, or OGG files — copies are saved inside this tool's storage folder";
       npSourceBadge.style.display = "none";
       rngTrackSeek.disabled = true;
       rngTrackSeek.value = "0";
@@ -650,7 +539,7 @@
   }
 
   async function playTrackById(trackId) {
-    const track = allTracks().find((t) => t.id === trackId);
+    const track = state.tracks.find((t) => t.id === trackId);
     if (!track) return;
 
     try {
@@ -664,8 +553,7 @@
           URL.revokeObjectURL(state.currentObjectUrl);
           state.currentObjectUrl = null;
         }
-        const blobUrl = await Store.resolveTrackBlobUrl(track, (msg) => setTransferBanner(msg));
-        setTransferBanner("");
+        const blobUrl = await Store.resolveTrackBlobUrl(track);
         state.currentObjectUrl = blobUrl;
         state.currentTrackId = track.id;
         musicAudio.src = blobUrl;
@@ -679,15 +567,13 @@
       renderPlaylist();
       updateActiveStatusUI();
     } catch (e) {
-      setTransferBanner("");
       toolkit.app.toast(`Could not play '${track.title}': ${e.message}`, "error", 4500);
     }
   }
 
   async function togglePlayPauseTrack() {
-    const tracks = filteredTracks().length ? filteredTracks() : allTracks();
-    if (!tracks.length) {
-      toolkit.app.toast("Upload a track or sync from GitHub to play audio.", "info");
+    if (!state.tracks.length) {
+      toolkit.app.toast("Add an audio file first to play.", "info");
       return;
     }
 
@@ -708,7 +594,7 @@
       renderPlaylist();
       updateActiveStatusUI();
     } else {
-      await playTrackById(tracks[0].id);
+      await playTrackById(state.tracks[0].id);
     }
   }
 
@@ -726,11 +612,10 @@
   }
 
   function stepTrack(delta) {
-    const list = filteredTracks().length ? filteredTracks() : allTracks();
-    if (!list.length) return;
-    const curIdx = list.findIndex((t) => t.id === state.currentTrackId);
-    const nextIdx = curIdx === -1 ? 0 : (curIdx + delta + list.length) % list.length;
-    playTrackById(list[nextIdx].id);
+    if (!state.tracks.length) return;
+    const curIdx = state.tracks.findIndex((t) => t.id === state.currentTrackId);
+    const nextIdx = curIdx === -1 ? 0 : (curIdx + delta + state.tracks.length) % state.tracks.length;
+    playTrackById(state.tracks[nextIdx].id);
   }
 
   // --- Wire Events ---
@@ -843,75 +728,38 @@
       updateActiveStatusUI();
     });
 
-    // GitHub Sync, Upload & Key Drawer
-    btnSyncLibrary.addEventListener("click", () => syncSharedFromGitHub(true));
-
-    btnUploadShared.addEventListener("click", () => {
-      if (!state.uploadToken) {
-        keyDrawer.style.display = "block";
-        inpUploadToken.focus();
-        toolkit.app.toast("Enter your GitHub Upload Key once to share tracks with your team.", "info", 4000);
-        return;
-      }
-      fileSharedInput.click();
-    });
-    fileSharedInput.addEventListener("change", async () => {
-      if (fileSharedInput.files && fileSharedInput.files.length) {
-        await handleSharedGitHubUploads(fileSharedInput.files);
-        fileSharedInput.value = "";
+    // Local Portable Storage Folder Actions
+    btnAddTracks.addEventListener("click", () => fileAudioInput.click());
+    fileAudioInput.addEventListener("change", async () => {
+      if (fileAudioInput.files && fileAudioInput.files.length) {
+        await handleAddFiles(fileAudioInput.files);
+        fileAudioInput.value = "";
       }
     });
 
-    btnUploadLocal.addEventListener("click", () => fileLocalInput.click());
-    fileLocalInput.addEventListener("change", async () => {
-      if (fileLocalInput.files && fileLocalInput.files.length) {
-        await handleLocalUploads(fileLocalInput.files);
-        fileLocalInput.value = "";
-      }
-    });
+    btnRefreshFolder.addEventListener("click", () => refreshStoredTracks(true));
 
-    btnToggleKeyDrawer.addEventListener("click", () => {
-      const open = keyDrawer.style.display === "block";
-      keyDrawer.style.display = open ? "none" : "block";
-    });
-    btnCloseKeyDrawer.addEventListener("click", () => {
-      keyDrawer.style.display = "none";
-    });
-
-    btnSaveUploadKey.addEventListener("click", async () => {
-      const tok = inpUploadToken.value.trim();
-      const name = inpUploaderName.value.trim();
-      btnSaveUploadKey.disabled = true;
-      btnSaveUploadKey.textContent = "Verifying...";
+    btnOpenStorageFolder.addEventListener("click", async () => {
       try {
-        const check = await Store.verifyUploadToken(tok);
-        if (!check.ok) {
-          toolkit.app.toast(check.error, "error", 5500);
-          return;
-        }
-        state.uploadToken = tok;
-        state.uploaderName = name;
-        await toolkit.storage.set("github_upload_token", tok);
-        await toolkit.storage.set("uploader_name", name);
-        updateKeyButtonUI();
-        renderPlaylist();
-        keyDrawer.style.display = "none";
-        toolkit.app.toast("GitHub Upload Key verified & saved locally!", "success");
+        await Store.openStorageFolder();
       } catch (e) {
-        toolkit.app.toast(`Verification error: ${e.message}`, "error", 5000);
-      } finally {
-        btnSaveUploadKey.disabled = false;
-        btnSaveUploadKey.textContent = "Verify & Save";
+        toolkit.app.toast(`Could not open storage folder: ${e.message}`, "error");
       }
     });
 
-    btnClearUploadKey.addEventListener("click", async () => {
-      state.uploadToken = "";
-      inpUploadToken.value = "";
-      await toolkit.storage.delete("github_upload_token").catch(() => {});
-      updateKeyButtonUI();
-      renderPlaylist();
-      toolkit.app.toast("Upload Key cleared from this PC.", "info");
+    btnClearTracks.addEventListener("click", async () => {
+      if (!state.tracks.length) return;
+      stopTrackPlayback();
+      resetLoadedAudioSrc();
+      try {
+        await Store.clearAllStoredTracks();
+        state.tracks = [];
+        renderPlaylist();
+        updatePlayerTransportUI();
+        toolkit.app.toast("Cleared all stored audio files from tool storage.", "info");
+      } catch (e) {
+        toolkit.app.toast(`Clear failed: ${e.message}`, "error");
+      }
     });
 
     // Transport Controls
@@ -952,7 +800,8 @@
       valTrackDuration.textContent = formatTime(dur);
       const tr = getCurrentTrack();
       if (tr && !tr.durationSec && Number.isFinite(dur)) {
-        tr.durationSec = dur;
+        tr.durationSec = Math.round(dur);
+        Store.updateTrackDuration(tr.fileName, dur);
         renderPlaylist();
       }
     });
@@ -979,16 +828,7 @@
       }
     });
 
-    document.querySelectorAll("#playlistTabs .ptab").forEach((tab) => {
-      tab.addEventListener("click", () => {
-        document.querySelectorAll("#playlistTabs .ptab").forEach((t) => t.classList.remove("active"));
-        tab.classList.add("active");
-        state.filterTab = tab.getAttribute("data-filter") || "all";
-        renderPlaylist();
-      });
-    });
-
-    // Drag & Drop (uploads to GitHub if Upload Key is configured, else adds locally)
+    // Drag & Drop directly into tool storage folder
     ["dragenter", "dragover"].forEach((ev) => {
       playerDropZone.addEventListener(ev, (e) => {
         e.preventDefault();
@@ -1003,11 +843,8 @@
     });
     playerDropZone.addEventListener("drop", async (e) => {
       const files = e.dataTransfer?.files;
-      if (!files || !files.length) return;
-      if (state.uploadToken) {
-        await handleSharedGitHubUploads(files);
-      } else {
-        await handleLocalUploads(files);
+      if (files && files.length) {
+        await handleAddFiles(files);
       }
     });
 
@@ -1030,24 +867,8 @@
     Engine.setMasterVolume(state.masterVol);
     Engine.setTrackVolume(state.trackVol);
 
-    // Load saved Upload Key & Uploader Name from local toolkit storage
-    try {
-      state.uploadToken = (await toolkit.storage.get("github_upload_token", "")) || "";
-      state.uploaderName = (await toolkit.storage.get("uploader_name", "")) || "";
-      inpUploadToken.value = state.uploadToken;
-      inpUploaderName.value = state.uploaderName;
-    } catch {}
-    updateKeyButtonUI();
-
     await refreshAudioOutputs(false, false);
-
-    state.localTracks = await Store.loadLocalTracks().catch(() => []);
-    await syncSharedFromGitHub(false);
-
-    const all = allTracks();
-    if (all.length && !state.currentTrackId) {
-      state.currentTrackId = all[0].id;
-    }
+    await refreshStoredTracks(false);
 
     updatePlayerTransportUI();
     renderPlaylist();

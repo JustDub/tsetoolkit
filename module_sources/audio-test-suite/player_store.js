@@ -1,30 +1,24 @@
 /**
- * Formetco TSE — Audio Test Suite Track Storage & GitHub Team Sync Engine
+ * Formetco TSE — Portable Local Storage Folder Track Manager
  *
- * - Shared Team Library: synced live from GitHub (`audio_library/catalog.json` + tracks)
- *   with automatic offline IndexedDB caching so tracks play without internet in venues.
- * - Upload to GitHub: team members with an authorized Upload Key can upload MP3/WAV/FLAC/M4A/OGG
- *   files directly to GitHub so every other teammate receives them on Sync.
- * - Local Uploads: any user can also load audio files locally on their PC without a key.
+ * Every audio file added to Audio Test Suite is copied into the portable app's own
+ * module storage directory: `<dataDir>\module_storage\audio-test-suite\tracks\`.
+ * Deleting or moving the original file on your PC will never break playback, and
+ * copying the portable toolkit folder to another PC keeps all saved tracks intact.
  */
 window.AudioTrackStore = (function () {
   "use strict";
 
-  // Linked Formetco repository coordinates (kept internal — never displayed in UI)
-  const GH_OWNER = "JustDub";
-  const GH_REPO = "tsetoolkit";
-  const GH_BRANCH = "main";
-  const CATALOG_PATH = "audio_library/catalog.json";
-  const TRACKS_DIR = "audio_library/tracks";
-  const MAX_GITHUB_FILE_BYTES = 25 * 1024 * 1024; // 25 MB limit per shared track
+  const AUDIO_EXTS = new Set([".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".webm"]);
+  const META_KEY = "stored_tracks_meta";
 
-  const DB_NAME = "FormetcoAudioTestSuiteDB";
-  const DB_VERSION = 2;
-  const STORE_UPLOADED = "uploaded_tracks";
-  const STORE_SHARED_CACHE = "shared_audio_cache";
-  const STORE_META = "meta_cache";
+  // Secondary IndexedDB cache (speeds up repeat playback & supports >25 MB lossless WAV/FLAC files)
+  const DB_NAME = "FormetcoAudioLocalCacheDB";
+  const DB_VERSION = 1;
+  const STORE_BLOBS = "blobs";
 
   let dbPromise = null;
+  let cachedTracksDir = "";
 
   function openDb() {
     if (dbPromise) return dbPromise;
@@ -32,20 +26,64 @@ window.AudioTrackStore = (function () {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = (ev) => {
         const db = ev.target.result;
-        if (!db.objectStoreNames.contains(STORE_UPLOADED)) {
-          db.createObjectStore(STORE_UPLOADED, { keyPath: "id" });
-        }
-        if (!db.objectStoreNames.contains(STORE_SHARED_CACHE)) {
-          db.createObjectStore(STORE_SHARED_CACHE, { keyPath: "id" });
-        }
-        if (!db.objectStoreNames.contains(STORE_META)) {
-          db.createObjectStore(STORE_META, { keyPath: "key" });
+        if (!db.objectStoreNames.contains(STORE_BLOBS)) {
+          db.createObjectStore(STORE_BLOBS, { keyPath: "fileName" });
         }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error || new Error("IndexedDB open failed"));
     });
     return dbPromise;
+  }
+
+  async function idbGet(fileName) {
+    try {
+      const db = await openDb();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(STORE_BLOBS, "readonly");
+        const req = tx.objectStore(STORE_BLOBS).get(fileName);
+        req.onsuccess = () => resolve(req.result?.blob || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async function idbPut(fileName, blob) {
+    try {
+      const db = await openDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(STORE_BLOBS, "readwrite");
+        tx.objectStore(STORE_BLOBS).put({ fileName, blob, savedAt: Date.now() });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch {}
+  }
+
+  async function idbDelete(fileName) {
+    try {
+      const db = await openDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(STORE_BLOBS, "readwrite");
+        tx.objectStore(STORE_BLOBS).delete(fileName);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch {}
+  }
+
+  async function idbClear() {
+    try {
+      const db = await openDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(STORE_BLOBS, "readwrite");
+        tx.objectStore(STORE_BLOBS).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch {}
   }
 
   function formatBytes(bytes) {
@@ -62,22 +100,56 @@ window.AudioTrackStore = (function () {
       .trim();
   }
 
-  function extFromName(fileName) {
-    const m = String(fileName || "").match(/\.([a-z0-9]+)$/i);
-    return m ? m[1].toUpperCase() : "AUDIO";
+  function extWithDot(fileName) {
+    const m = String(fileName || "").match(/(\.[a-z0-9]+)$/i);
+    return m ? m[1].toLowerCase() : "";
   }
 
-  function safeRepoFileName(origName) {
-    const extMatch = String(origName || "").match(/\.([a-z0-9]{2,6})$/i);
-    const ext = extMatch ? extMatch[1].toLowerCase() : "mp3";
-    const stem = String(origName || "track")
-      .replace(/\.[^/.]+$/, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 48) || "track";
-    const stamp = Date.now().toString(36);
-    return `${stamp}-${stem}.${ext}`;
+  function extLabel(fileName) {
+    const ext = extWithDot(fileName);
+    return ext ? ext.slice(1).toUpperCase() : "AUDIO";
+  }
+
+  function mimeFromExt(fileName) {
+    const ext = extWithDot(fileName);
+    const map = {
+      ".mp3": "audio/mpeg",
+      ".wav": "audio/wav",
+      ".flac": "audio/flac",
+      ".m4a": "audio/mp4",
+      ".aac": "audio/aac",
+      ".ogg": "audio/ogg",
+      ".opus": "audio/opus",
+      ".webm": "audio/webm",
+      ".wma": "audio/x-ms-wma",
+    };
+    return map[ext] || "audio/mpeg";
+  }
+
+  function sanitizeFileName(name) {
+    const raw = String(name || "audio.mp3").trim();
+    const cleaned = raw.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(/\s+/g, " ").trim();
+    return cleaned || `track_${Date.now()}.mp3`;
+  }
+
+  function arrayBufferToBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const chunkSize = 0x8000;
+    const chunks = [];
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
+    }
+    return btoa(chunks.join(""));
+  }
+
+  function base64ToBlob(b64, mimeType) {
+    const bin = atob(b64);
+    const len = bin.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mimeType || "audio/mpeg" });
   }
 
   function probeAudioDuration(blob) {
@@ -95,492 +167,235 @@ window.AudioTrackStore = (function () {
     });
   }
 
-  function arrayBufferToBase64(buffer) {
-    const bytes = new Uint8Array(buffer);
-    const chunkSize = 0x8000;
-    const chunks = [];
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
+  function joinWinPath(dir, name) {
+    const cleanDir = String(dir || "").replace(/[\\/]+$/, "");
+    return `${cleanDir}\\${name}`;
+  }
+
+  function psQuote(pathStr) {
+    return `'${String(pathStr || "").replace(/'/g, "''")}'`;
+  }
+
+  /** Resolve & ensure the module's portable audio storage folder exists on disk. */
+  async function getStorageFolder() {
+    if (cachedTracksDir) return cachedTracksDir;
+    const info = await toolkit.app.getInfo();
+    const baseDataDir = info?.dataDir || "";
+    if (!baseDataDir) {
+      throw new Error("Could not resolve portable toolkit data directory.");
     }
-    return btoa(chunks.join(""));
-  }
-
-  function utf8ToBase64(text) {
-    const bytes = new TextEncoder().encode(text);
-    return arrayBufferToBase64(bytes.buffer);
-  }
-
-  function base64ToUtf8(b64) {
-    const clean = String(b64 || "").replace(/\s+/g, "");
-    const bin = atob(clean);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new TextDecoder().decode(bytes);
-  }
-
-  // --- IndexedDB Helpers ---
-
-  async function idbGet(storeName, key) {
-    const db = await openDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(storeName, "readonly");
-      const req = tx.objectStore(storeName).get(key);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error);
-    });
-  }
-
-  async function idbPut(storeName, record) {
-    const db = await openDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(storeName, "readwrite");
-      tx.objectStore(storeName).put(record);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  }
-
-  async function idbDelete(storeName, key) {
-    const db = await openDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(storeName, "readwrite");
-      tx.objectStore(storeName).delete(key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  }
-
-  async function idbGetAll(storeName) {
-    const db = await openDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(storeName, "readonly");
-      const req = tx.objectStore(storeName).getAll();
-      req.onsuccess = () => resolve(req.result || []);
-      req.onerror = () => reject(req.error);
-    });
-  }
-
-  // --- GitHub API Helpers ---
-
-  function ghHeaders(token, accept = "application/vnd.github+json") {
-    const h = {
-      Accept: accept,
-      "X-GitHub-Api-Version": "2022-11-28",
-    };
-    if (token) h.Authorization = `Bearer ${token.trim()}`;
-    return h;
-  }
-
-  function rawUrlFor(repoPath) {
-    const encoded = repoPath
-      .split("/")
-      .map((seg) => encodeURIComponent(seg))
-      .join("/");
-    return `https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/${GH_BRANCH}/${encoded}`;
-  }
-
-  function apiUrlFor(repoPath) {
-    const encoded = repoPath
-      .split("/")
-      .map((seg) => encodeURIComponent(seg))
-      .join("/");
-    return `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/${encoded}`;
-  }
-
-  async function fetchCatalogFromGitHub(token) {
-    // 1. Prefer GitHub Contents API (zero CDN lag — reflects uploads immediately!)
-    try {
-      const resp = await fetch(`${apiUrlFor(CATALOG_PATH)}?ref=${GH_BRANCH}&t=${Date.now()}`, {
-        headers: ghHeaders(token),
-        cache: "no-store",
+    const dir = joinWinPath(joinWinPath(joinWinPath(baseDataDir, "module_storage"), "audio-test-suite"), "tracks");
+    const chk = await toolkit.files.exists(dir).catch(() => ({ exists: false }));
+    if (!chk.exists) {
+      await toolkit.shell.runPowerShell(`New-Item -ItemType Directory -Path ${psQuote(dir)} -Force | Out-Null`, {
+        timeoutSec: 8,
       });
-      if (resp.ok) {
-        const json = await resp.json();
-        const decoded = JSON.parse(base64ToUtf8(json.content || ""));
-        return { catalog: decoded, sha: json.sha || null, source: "api" };
-      }
-      if (resp.status === 404) {
-        return { catalog: { version: 1, tracks: [] }, sha: null, source: "api" };
-      }
+    }
+    cachedTracksDir = dir;
+    return dir;
+  }
+
+  async function loadMetaMap() {
+    try {
+      const m = await toolkit.storage.get(META_KEY, {});
+      return m && typeof m === "object" ? m : {};
     } catch {
-      // Fall through to raw CDN fallback
+      return {};
     }
-
-    // 2. Fallback to raw GitHub CDN (works without auth even if API rate-limited)
-    const rawResp = await fetch(`${rawUrlFor(CATALOG_PATH)}?t=${Date.now()}`, { cache: "no-store" });
-    if (!rawResp.ok) {
-      throw new Error(`Unable to reach GitHub sync service (HTTP ${rawResp.status}).`);
-    }
-    const catalog = await rawResp.json();
-    return { catalog, sha: null, source: "raw" };
   }
 
-  function normalizeSharedTrack(t, cachedIds) {
-    const repoPath = t.repoPath || `${TRACKS_DIR}/${t.fileName || ""}`;
-    return {
-      id: t.id,
-      source: "shared",
-      title: t.title || cleanTrackTitle(t.fileName),
-      artist: t.uploadedBy ? `Shared by ${t.uploadedBy}` : "Team Shared Library",
-      fileName: t.fileName || "",
-      repoPath,
-      rawUrl: rawUrlFor(repoPath),
-      format: (t.format || extFromName(t.fileName)).toUpperCase(),
-      sizeBytes: Number(t.sizeBytes) || 0,
-      sizeLabel: t.sizeBytes ? formatBytes(t.sizeBytes) : "",
-      durationSec: Number(t.durationSec) || 0,
-      uploadedAt: t.uploadedAt || "",
-      cachedOffline: cachedIds.has(t.id),
-    };
-  }
-
-  /** Sync shared team library catalog from GitHub (falls back to offline cached catalog if offline). */
-  async function syncSharedLibrary(token = "") {
-    const cachedBlobs = await idbGetAll(STORE_SHARED_CACHE).catch(() => []);
-    const cachedIds = new Set(cachedBlobs.map((b) => b.id));
-
+  async function saveMetaMap(map) {
     try {
-      const { catalog } = await fetchCatalogFromGitHub(token);
-      const rawTracks = Array.isArray(catalog.tracks) ? catalog.tracks : [];
-      await idbPut(STORE_META, {
-        key: "shared_catalog",
-        tracks: rawTracks,
-        syncedAt: new Date().toISOString(),
-      }).catch(() => {});
-
-      return {
-        tracks: rawTracks.map((t) => normalizeSharedTrack(t, cachedIds)),
-        offlineFallback: false,
-      };
-    } catch (err) {
-      const saved = await idbGet(STORE_META, "shared_catalog").catch(() => null);
-      const rawTracks = saved && Array.isArray(saved.tracks) ? saved.tracks : [];
-      return {
-        tracks: rawTracks.map((t) => normalizeSharedTrack(t, cachedIds)),
-        offlineFallback: true,
-        error: err.message,
-      };
-    }
+      await toolkit.storage.set(META_KEY, map || {});
+    } catch {}
   }
 
-  /** Validate a GitHub Fine-Grained Token has push/write access to the linked repository. */
-  async function verifyUploadToken(token) {
-    const clean = String(token || "").trim();
-    if (!clean) return { ok: false, error: "Enter a GitHub Upload Token first." };
-    const resp = await fetch(`https://api.github.com/repos/${GH_OWNER}/${GH_REPO}`, {
-      headers: ghHeaders(clean),
-      cache: "no-store",
-    });
-    if (resp.status === 401) {
-      return { ok: false, error: "Token was rejected (401 Unauthorized). Check that it hasn't expired." };
+  /**
+   * Scan the portable storage folder `<dataDir>\module_storage\audio-test-suite\tracks\`
+   * and return all stored audio tracks (including any files placed directly in that folder).
+   */
+  async function listStoredTracks() {
+    const dir = await getStorageFolder();
+    const metaMap = await loadMetaMap();
+    let entries = [];
+    try {
+      const res = await toolkit.files.listDir(dir);
+      entries = Array.isArray(res.entries) ? res.entries : [];
+    } catch {
+      entries = [];
     }
-    if (!resp.ok) {
-      return { ok: false, error: `GitHub verification failed (HTTP ${resp.status}).` };
-    }
-    const repo = await resp.json();
-    const canPush = Boolean(repo.permissions && (repo.permissions.push || repo.permissions.admin));
-    if (!canPush) {
-      return {
-        ok: false,
-        error: "Token is valid, but does not have Contents: Read & Write permission for this toolkit.",
-      };
-    }
-    return { ok: true };
+
+    const audioFiles = entries.filter((e) => !e.isDir && AUDIO_EXTS.has(extWithDot(e.name)));
+
+    return audioFiles
+      .map((e) => {
+        const meta = metaMap[e.name] || {};
+        return {
+          id: e.name,
+          fileName: e.name,
+          storedPath: e.path || joinWinPath(dir, e.name),
+          title: meta.title || cleanTrackTitle(e.name),
+          format: extLabel(e.name),
+          sizeBytes: Number(e.size) || Number(meta.sizeBytes) || 0,
+          sizeLabel: formatBytes(e.size || meta.sizeBytes || 0),
+          durationSec: Number(meta.durationSec) || 0,
+          addedAt: meta.addedAt || e.modifiedAt || "",
+          blob: null,
+        };
+      })
+      .sort((a, b) => a.title.localeCompare(b.title));
   }
 
-  /** Upload an audio File directly to GitHub and update audio_library/catalog.json so all teammates sync it. */
-  async function uploadFileToGitHub(file, token, uploadedBy = "", onStatus = null) {
-    const cleanToken = String(token || "").trim();
-    if (!cleanToken) {
-      throw new Error("Configure a GitHub Upload Key first to share tracks with your team.");
+  /** Choose a non-colliding filename inside the storage folder. */
+  async function pickUniqueFileName(dir, desiredName) {
+    const clean = sanitizeFileName(desiredName);
+    const ext = extWithDot(clean) || ".mp3";
+    const stem = clean.slice(0, clean.length - ext.length) || "track";
+
+    let candidate = `${stem}${ext}`;
+    for (let n = 2; n < 500; n++) {
+      const fullPath = joinWinPath(dir, candidate);
+      const ex = await toolkit.files.exists(fullPath).catch(() => ({ exists: false }));
+      if (!ex.exists) return candidate;
+      candidate = `${stem} (${n})${ext}`;
     }
-    if (!file || file.size <= 0) {
-      throw new Error("Selected audio file is empty.");
-    }
-    if (file.size > MAX_GITHUB_FILE_BYTES) {
-      throw new Error(
-        `'${file.name}' is ${formatBytes(file.size)} (max ${formatBytes(MAX_GITHUB_FILE_BYTES)} per shared track). Use MP3/M4A or add as Local Only.`
-      );
-    }
-
-    const durationSec = await probeAudioDuration(file);
-    const repoFileName = safeRepoFileName(file.name);
-    const repoPath = `${TRACKS_DIR}/${repoFileName}`;
-    const trackId = `gh_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const title = cleanTrackTitle(file.name);
-
-    if (onStatus) onStatus(`Encoding '${title}'...`);
-    const buf = await file.arrayBuffer();
-    const b64Audio = arrayBufferToBase64(buf);
-
-    // Step 1: Upload audio binary to audio_library/tracks/<repoFileName>
-    if (onStatus) onStatus(`Uploading '${title}' to GitHub...`);
-    const putFileResp = await fetch(apiUrlFor(repoPath), {
-      method: "PUT",
-      headers: {
-        ...ghHeaders(cleanToken),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        message: `audio-library: upload ${title}`,
-        content: b64Audio,
-        branch: GH_BRANCH,
-      }),
-    });
-
-    if (!putFileResp.ok) {
-      const errBody = await putFileResp.json().catch(() => ({}));
-      const msg = errBody.message || `HTTP ${putFileResp.status}`;
-      if (putFileResp.status === 401 || putFileResp.status === 403) {
-        throw new Error(`Upload denied (${msg}). Check your GitHub Upload Key has Contents Read & Write permission.`);
-      }
-      throw new Error(`GitHub upload failed: ${msg}`);
-    }
-
-    // Step 2: Update audio_library/catalog.json (with 1 automatic retry on 409 SHA conflict)
-    const entry = {
-      id: trackId,
-      title,
-      fileName: repoFileName,
-      originalName: file.name,
-      repoPath,
-      format: extFromName(file.name),
-      sizeBytes: file.size,
-      durationSec: Math.round(durationSec),
-      uploadedBy: String(uploadedBy || "").trim() || "TSE Team",
-      uploadedAt: new Date().toISOString(),
-    };
-
-    if (onStatus) onStatus(`Updating shared team catalog...`);
-    let updated = false;
-    let lastErr = "";
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const { catalog, sha } = await fetchCatalogFromGitHub(cleanToken);
-      const tracks = Array.isArray(catalog.tracks) ? [...catalog.tracks] : [];
-      tracks.push(entry);
-      const nextCatalog = {
-        version: 1,
-        updatedAt: new Date().toISOString(),
-        tracks,
-      };
-
-      const body = {
-        message: `audio-library: add '${title}' to catalog`,
-        content: utf8ToBase64(JSON.stringify(nextCatalog, null, 2) + "\n"),
-        branch: GH_BRANCH,
-      };
-      if (sha) body.sha = sha;
-
-      const catResp = await fetch(apiUrlFor(CATALOG_PATH), {
-        method: "PUT",
-        headers: {
-          ...ghHeaders(cleanToken),
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      });
-
-      if (catResp.ok) {
-        updated = true;
-        break;
-      }
-      const errJson = await catResp.json().catch(() => ({}));
-      lastErr = errJson.message || `HTTP ${catResp.status}`;
-      if (catResp.status !== 409) break;
-    }
-
-    if (!updated) {
-      throw new Error(`Track uploaded, but catalog update failed: ${lastErr}`);
-    }
-
-    // Step 3: Cache audio locally in IndexedDB immediately so playback is instant
-    await idbPut(STORE_SHARED_CACHE, {
-      id: trackId,
-      blob: file,
-      cachedAt: Date.now(),
-    }).catch(() => {});
-
-    return normalizeSharedTrack(entry, new Set([trackId]));
+    return `${stem}_${Date.now()}${ext}`;
   }
 
-  /** Delete a shared track from GitHub catalog + audio_library/tracks/. */
-  async function deleteSharedTrackFromGitHub(track, token) {
-    const cleanToken = String(token || "").trim();
-    if (!cleanToken) {
-      throw new Error("Configure your GitHub Upload Key to delete tracks from the shared team library.");
-    }
-
-    // 1. Remove from catalog.json first
-    const { catalog, sha } = await fetchCatalogFromGitHub(cleanToken);
-    const remaining = (Array.isArray(catalog.tracks) ? catalog.tracks : []).filter((t) => t.id !== track.id);
-    const nextCatalog = {
-      version: 1,
-      updatedAt: new Date().toISOString(),
-      tracks: remaining,
-    };
-    const catBody = {
-      message: `audio-library: remove '${track.title}' from catalog`,
-      content: utf8ToBase64(JSON.stringify(nextCatalog, null, 2) + "\n"),
-      branch: GH_BRANCH,
-    };
-    if (sha) catBody.sha = sha;
-
-    const catResp = await fetch(apiUrlFor(CATALOG_PATH), {
-      method: "PUT",
-      headers: {
-        ...ghHeaders(cleanToken),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(catBody),
-    });
-    if (!catResp.ok) {
-      const errJson = await catResp.json().catch(() => ({}));
-      throw new Error(`Could not update shared catalog: ${errJson.message || `HTTP ${catResp.status}`}`);
-    }
-
-    // 2. Delete the underlying audio file from GitHub (best-effort)
-    if (track.repoPath) {
-      try {
-        const metaResp = await fetch(`${apiUrlFor(track.repoPath)}?ref=${GH_BRANCH}`, {
-          headers: ghHeaders(cleanToken),
-          cache: "no-store",
-        });
-        if (metaResp.ok) {
-          const meta = await metaResp.json();
-          if (meta.sha) {
-            await fetch(apiUrlFor(track.repoPath), {
-              method: "DELETE",
-              headers: {
-                ...ghHeaders(cleanToken),
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                message: `audio-library: delete ${track.fileName}`,
-                sha: meta.sha,
-                branch: GH_BRANCH,
-              }),
-            });
-          }
-        }
-      } catch {
-        // Ignore orphan cleanup errors — already removed from catalog
-      }
-    }
-
-    await idbDelete(STORE_SHARED_CACHE, track.id).catch(() => {});
-  }
-
-  // --- Local-Only Tracks (This PC Only, IndexedDB) ---
-
-  async function loadLocalTracks() {
-    const rows = (await idbGetAll(STORE_UPLOADED)).sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
-    return rows.map((r) => ({
-      id: r.id,
-      source: "local",
-      title: r.title,
-      artist: "Local Audio (This PC Only)",
-      fileName: r.fileName,
-      format: r.format,
-      sizeBytes: r.sizeBytes,
-      sizeLabel: formatBytes(r.sizeBytes),
-      durationSec: r.durationSec || 0,
-      blob: r.blob,
-      cachedOffline: true,
-      addedAt: r.addedAt,
-    }));
-  }
-
-  async function saveLocalFiles(fileList) {
+  /**
+   * Copy one or more user-selected File objects directly into the tool's portable storage folder
+   * so deleting or moving the original files never affects playback.
+   */
+  async function importFilesToStorage(fileList, onStatus = null) {
     const files = Array.from(fileList || []).filter((f) => f && f.size > 0);
     if (!files.length) return [];
-    const added = [];
-    for (const file of files) {
+
+    const dir = await getStorageFolder();
+    const metaMap = await loadMetaMap();
+    const imported = [];
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const prefix = files.length > 1 ? `[${i + 1}/${files.length}] ` : "";
+      const title = cleanTrackTitle(file.name);
+      if (onStatus) onStatus(`${prefix}Copying '${title}' into tool storage...`);
+
+      const storedFileName = await pickUniqueFileName(dir, file.name);
+      const destPath = joinWinPath(dir, storedFileName);
+
+      const buf = await file.arrayBuffer();
+      const b64 = arrayBufferToBase64(buf);
+      await toolkit.files.writeBase64(destPath, b64);
+
       const durationSec = await probeAudioDuration(file);
-      const record = {
-        id: `loc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        title: cleanTrackTitle(file.name),
-        fileName: file.name,
-        mimeType: file.type || "audio/mpeg",
-        format: extFromName(file.name),
+      await idbPut(storedFileName, file);
+
+      metaMap[storedFileName] = {
+        title,
         sizeBytes: file.size,
-        durationSec,
-        blob: file,
-        addedAt: Date.now(),
+        durationSec: Math.round(durationSec),
+        addedAt: new Date().toISOString(),
       };
-      await idbPut(STORE_UPLOADED, record);
-      added.push({
-        id: record.id,
-        source: "local",
-        title: record.title,
-        artist: "Local Audio (This PC Only)",
-        fileName: record.fileName,
-        format: record.format,
-        sizeBytes: record.sizeBytes,
-        sizeLabel: formatBytes(record.sizeBytes),
-        durationSec: record.durationSec,
-        blob: record.blob,
-        cachedOffline: true,
-        addedAt: record.addedAt,
+
+      imported.push({
+        id: storedFileName,
+        fileName: storedFileName,
+        storedPath: destPath,
+        title,
+        format: extLabel(storedFileName),
+        sizeBytes: file.size,
+        sizeLabel: formatBytes(file.size),
+        durationSec: Math.round(durationSec),
+        addedAt: metaMap[storedFileName].addedAt,
+        blob: file,
       });
     }
-    return added;
+
+    await saveMetaMap(metaMap);
+    return imported;
   }
 
-  async function deleteLocalTrack(id) {
-    await idbDelete(STORE_UPLOADED, id);
+  /** Save a track's discovered duration back to metadata storage. */
+  async function updateTrackDuration(fileName, durationSec) {
+    if (!fileName || !Number.isFinite(durationSec) || durationSec <= 0) return;
+    const metaMap = await loadMetaMap();
+    metaMap[fileName] = {
+      ...(metaMap[fileName] || {}),
+      durationSec: Math.round(durationSec),
+    };
+    await saveMetaMap(metaMap);
   }
 
-  async function clearLocalTracks() {
-    const db = await openDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_UPLOADED, "readwrite");
-      tx.objectStore(STORE_UPLOADED).clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+  /** Permanently delete a stored track copy from the tool's storage folder. */
+  async function deleteStoredTrack(track) {
+    if (!track) return;
+    const dir = await getStorageFolder();
+    const targetPath = track.storedPath || joinWinPath(dir, track.fileName);
+
+    await toolkit.shell.runPowerShell(
+      `if (Test-Path -LiteralPath ${psQuote(targetPath)}) { Remove-Item -LiteralPath ${psQuote(targetPath)} -Force }`,
+      { timeoutSec: 10 }
+    );
+    await idbDelete(track.fileName);
+
+    const metaMap = await loadMetaMap();
+    delete metaMap[track.fileName];
+    await saveMetaMap(metaMap);
   }
 
-  // --- Playback Blob Resolver (with Offline Caching for Shared Tracks) ---
+  /** Permanently delete all audio files inside the tool's storage folder. */
+  async function clearAllStoredTracks() {
+    const tracks = await listStoredTracks();
+    for (const t of tracks) {
+      await toolkit.shell.runPowerShell(
+        `if (Test-Path -LiteralPath ${psQuote(t.storedPath)}) { Remove-Item -LiteralPath ${psQuote(t.storedPath)} -Force }`,
+        { timeoutSec: 10 }
+      );
+    }
+    await idbClear();
+    await saveMetaMap({});
+  }
 
-  async function resolveTrackBlobUrl(track, onStatus = null) {
+  /** Open the portable audio storage folder in Windows Explorer. */
+  async function openStorageFolder() {
+    const dir = await getStorageFolder();
+    await toolkit.shell.openInExplorer(dir);
+  }
+
+  /**
+   * Resolve a playable Blob ObjectURL for a stored track.
+   * Reads directly from the tool's storage folder (using IndexedDB cache when present for instant startup).
+   */
+  async function resolveTrackBlobUrl(track) {
     if (track.blob instanceof Blob) {
       return URL.createObjectURL(track.blob);
     }
 
-    // Check offline cache first
-    const cached = await idbGet(STORE_SHARED_CACHE, track.id).catch(() => null);
-    if (cached && cached.blob instanceof Blob) {
-      track.blob = cached.blob;
-      track.cachedOffline = true;
-      return URL.createObjectURL(cached.blob);
+    // Check fast local IndexedDB cache first (also handles files >25 MB on same PC)
+    const cachedBlob = await idbGet(track.fileName);
+    if (cachedBlob instanceof Blob) {
+      track.blob = cachedBlob;
+      return URL.createObjectURL(cachedBlob);
     }
 
-    if (track.rawUrl) {
-      if (onStatus) onStatus(`Downloading '${track.title}' from GitHub...`);
-      const resp = await fetch(track.rawUrl);
-      if (!resp.ok) {
-        throw new Error(`Could not download '${track.title}' from GitHub (HTTP ${resp.status}).`);
-      }
-      const blob = await resp.blob();
-      track.blob = blob;
-      track.cachedOffline = true;
-      await idbPut(STORE_SHARED_CACHE, { id: track.id, blob, cachedAt: Date.now() }).catch(() => {});
-      return URL.createObjectURL(blob);
-    }
-
-    throw new Error("Track has no playable audio source.");
+    // Read physical copy directly from `<dataDir>\module_storage\audio-test-suite\tracks\`
+    const dir = await getStorageFolder();
+    const filePath = track.storedPath || joinWinPath(dir, track.fileName);
+    const data = await toolkit.files.readBase64(filePath);
+    const blob = base64ToBlob(data.base64, mimeFromExt(track.fileName));
+    track.blob = blob;
+    await idbPut(track.fileName, blob);
+    return URL.createObjectURL(blob);
   }
 
   return {
-    MAX_GITHUB_FILE_BYTES,
-    syncSharedLibrary,
-    verifyUploadToken,
-    uploadFileToGitHub,
-    deleteSharedTrackFromGitHub,
-    loadLocalTracks,
-    saveLocalFiles,
-    deleteLocalTrack,
-    clearLocalTracks,
+    getStorageFolder,
+    listStoredTracks,
+    importFilesToStorage,
+    updateTrackDuration,
+    deleteStoredTrack,
+    clearAllStoredTracks,
+    openStorageFolder,
     resolveTrackBlobUrl,
     formatBytes,
   };

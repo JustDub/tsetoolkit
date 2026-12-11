@@ -1,13 +1,13 @@
 {
   "id": "audio-test-suite",
   "name": "Audio Test Suite",
-  "version": "1.1.0",
-  "description": "Stadium & venue audio commissioning suite: looping Sweep/Chirp generator, Pink & White noise, Reference Sine tones, Music Player with GitHub-synced team audio uploads and local files, audio output routing, master volume, and Stop All panic button.",
+  "version": "1.2.0",
+  "description": "Stadium & venue audio commissioning suite: looping Sweep/Chirp generator, Pink & White noise, Reference Sine tones, local Music Player that copies audio files into portable tool storage, audio output routing, master volume, and Stop All panic button.",
   "category": "Audio & Acoustics",
   "author": "Formetco TSE",
   "icon": "icon.svg",
   "entry": "index.html",
   "minToolkitVersion": "1.0.0",
   "tags": ["audio", "sweep", "chirp", "pink noise", "white noise", "tone", "music", "player", "soundcheck", "speaker"],
-  "permissions": ["storage", "files", "clipboard"]
+  "permissions": ["storage", "files", "shell", "launch", "clipboard"]
 }

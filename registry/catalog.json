@@ -1,13 +1,13 @@
 {
   "name": "Formetco TSE Toolkit \u2014 Official GitHub Registry",
   "repository": "https://github.com/JustDub/tsetoolkit",
-  "updatedAt": "2026-12-11T02:25:56Z",
+  "updatedAt": "2026-12-11T02:33:35Z",
   "modules": [
     {
       "id": "audio-test-suite",
       "name": "Audio Test Suite",
-      "version": "1.1.0",
-      "description": "Stadium & venue audio commissioning suite: looping Sweep/Chirp generator, Pink & White noise, Reference Sine tones, Music Player with GitHub-synced team audio uploads and local files, audio output routing, master volume, and Stop All panic button.",
+      "version": "1.2.0",
+      "description": "Stadium & venue audio commissioning suite: looping Sweep/Chirp generator, Pink & White noise, Reference Sine tones, local Music Player that copies audio files into portable tool storage, audio output routing, master volume, and Stop All panic button.",
       "category": "Audio & Acoustics",
       "author": "Formetco TSE",
       "icon": "icon.svg",
@@ -26,12 +26,14 @@
       "permissions": [
         "storage",
         "files",
+        "shell",
+        "launch",
         "clipboard"
       ],
       "minToolkitVersion": "1.0.0",
-      "downloadUrl": "packages/audio-test-suite-v1.1.0.zip",
-      "sha256": "174ebb8095d2d687c77703c296ff90786ddcd821971636a69bb2171d147f369b",
-      "publishedAt": "2026-12-11T02:25:56Z"
+      "downloadUrl": "packages/audio-test-suite-v1.2.0.zip",
+      "sha256": "56787d8349a3b7f57ea569b4f76d4c7e1e438c0b099aa3225a2e82dbbdde070a",
+      "publishedAt": "2026-12-11T02:33:35Z"
     },
     {
       "id": "ip-scanner",
