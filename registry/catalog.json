@@ -1,8 +1,43 @@
 {
   "name": "Formetco TSE Toolkit \u2014 Official GitHub Registry",
   "repository": "https://github.com/JustDub/tsetoolkit",
-  "updatedAt": "2026-12-11T00:55:25Z",
+  "updatedAt": "2026-12-11T01:16:37Z",
   "modules": [
+    {
+      "id": "rf-analyzer",
+      "name": "RF Spectrum Analyzer",
+      "version": "1.0.0",
+      "description": "Scan local RF spectrum via USB RF analyzers (RF Explorer, TinySA) or networked Shure wireless receivers, identify US FCC-legal open mic ranges and definite do-not-use frequencies, and export 4K branded reports.",
+      "category": "Audio & RF",
+      "author": "Formetco TSE",
+      "icon": "network",
+      "tags": [
+        "rf",
+        "wireless",
+        "mic",
+        "shure",
+        "ulxd",
+        "qlxd",
+        "slxd",
+        "axient",
+        "rf-explorer",
+        "tinysa",
+        "fcc",
+        "spectrum",
+        "uhf"
+      ],
+      "permissions": [
+        "serial",
+        "network",
+        "storage",
+        "clipboard",
+        "files"
+      ],
+      "minToolkitVersion": "1.0.0",
+      "downloadUrl": "packages/rf-analyzer-v1.0.0.zip",
+      "sha256": "de3f2b6a19a511475331a23718e00a0d936e33389fa0817c89273ea414663e44",
+      "publishedAt": "2026-12-11T01:16:37Z"
+    },
     {
       "id": "rta-analyzer",
       "name": "Venue RTA Analyzer",

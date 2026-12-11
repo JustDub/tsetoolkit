@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RF Spectrum Analyzer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="page">
+    <!-- RF Source, Band & Report Branding Control Bar -->
+    <section class="control-deck">
+      <div class="deck-row">
+        <div class="field col-source">
+          <label for="selSource">RF Scanner Source</label>
+          <select id="selSource" class="select">
+            <option value="rf_explorer">USB RF Explorer (COM Port)</option>
+            <option value="tinysa">USB TinySA / TinySA Ultra (COM Port)</option>
+            <option value="shure_net">Shure Network Receiver (TCP 2202)</option>
+          </select>
+        </div>
+
+        <!-- Dynamic Hardware Connection Field (COM Port OR Shure IP/Model/Channel) -->
+        <div class="field col-hw" id="usbPortGroup">
+          <label for="selPort">USB RF Analyzer (COM Port)</label>
+          <div class="input-group">
+            <select id="selPort" class="select"></select>
+            <button id="btnRefreshPorts" class="btn btn-icon" title="Scan for plugged-in USB RF analyzers">↻</button>
+          </div>
+        </div>
+
+        <div class="field col-hw" id="shureNetGroup" style="display:none;">
+          <label>Shure Receiver IP • Port • Scan Channel</label>
+          <div class="shure-grid">
+            <input id="inpShureIp" type="text" class="input" placeholder="192.168.1.150" />
+            <input id="inpShurePort" type="number" class="input" value="2202" min="1" max="65535" />
+            <select id="selShureCh" class="select" title="Receiver channel to step-scan">
+              <option value="1">Ch 1</option>
+              <option value="2">Ch 2</option>
+              <option value="3">Ch 3</option>
+              <option value="4">Ch 4</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field col-band">
+          <label for="selBandPreset">US Wireless Band / Range Preset</label>
+          <select id="selBandPreset" class="select"></select>
+        </div>
+
+        <div class="field col-thresh">
+          <label for="selThreshold">Exclusion Threshold</label>
+          <select id="selThreshold" class="select">
+            <option value="-95">-95 dBm (Strict)</option>
+            <option value="-90">-90 dBm (Tight)</option>
+            <option value="-85" selected>-85 dBm (Standard)</option>
+            <option value="-80">-80 dBm (Relaxed)</option>
+            <option value="-75">-75 dBm (High Noise)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="deck-row">
+        <div class="field col-range">
+          <label for="inpStartMhz">Start (MHz)</label>
+          <input id="inpStartMhz" type="number" step="1" min="50" max="2500" class="input" value="470" />
+        </div>
+
+        <div class="field col-range">
+          <label for="inpStopMhz">Stop (MHz)</label>
+          <input id="inpStopMhz" type="number" step="1" min="51" max="2600" class="input" value="663" />
+        </div>
+
+        <div class="field col-site">
+          <label for="inpSiteName">Site / Venue Name (for 4K Report)</label>
+          <input id="inpSiteName" type="text" class="input" placeholder="e.g. Mercer Stadium — Field Level" />
+        </div>
+
+        <div class="field col-logo">
+          <label>School / Venue Logo</label>
+          <div class="logo-picker">
+            <img id="schoolLogoPreview" class="school-logo-thumb" alt="School logo" style="display:none;" />
+            <button id="btnPickSchoolLogo" class="btn" style="flex:1;" title="Add a school or venue logo to the 4K JPG export">Add Logo</button>
+            <button id="btnClearSchoolLogo" class="btn btn-icon" title="Remove school/venue logo" style="display:none;">×</button>
+          </div>
+        </div>
+
+        <div class="field col-lic">
+          <label>FCC License Mode</label>
+          <label class="check-wrap" title="Allow FCC Part 74 licensed-only US blocks (e.g. 653-657 MHz) in open recommendations">
+            <input type="checkbox" id="chkLicensed" />
+            <span>Part 74 Licensed</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="deck-row">
+        <div class="col-actions">
+          <div class="action-group">
+            <button id="btnImportCsv" class="btn" title="Import a CSV RF scan from Wireless Workbench, RF Explorer, or TinySA">Import CSV Scan</button>
+            <button id="btnTestShure" class="btn" style="display:none;" title="Query Shure receiver model & active frequencies over TCP 2202">Identify Receiver</button>
+          </div>
+          <div class="action-group">
+            <button id="btnResetPeaks" class="btn">Clear Scan</button>
+            <button id="btnSimulate" class="btn" title="Simulate a realistic stadium RF scan with local DTV channels and 600 MHz LTE">Simulate RF Scan</button>
+            <button id="btnStartScan" class="btn btn-primary">Start RF Scan</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live RF Summary KPI Strip -->
+    <section class="meters-strip">
+      <div class="meter-card good">
+        <div class="meter-label">US Legal Open Ranges</div>
+        <div class="meter-val" id="valOpenCount">0</div>
+        <div class="meter-sub" id="valOpenSub">No scan data yet</div>
+      </div>
+
+      <div class="meter-card">
+        <div class="meter-label">Est. Open Mic Channels</div>
+        <div class="meter-val" id="valEstChannels">0</div>
+        <div class="meter-sub">~400 kHz digital spacing</div>
+      </div>
+
+      <div class="meter-card alert" id="cardAvoid">
+        <div class="meter-label">Do Not Use / Banned Zones</div>
+        <div class="meter-val" id="valAvoidCount">0</div>
+        <div class="meter-sub" id="valAvoidSub">FCC Banned + High RF</div>
+      </div>
+
+      <div class="meter-card">
+        <div class="meter-label">Noise Floor / Peak RF</div>
+        <div class="meter-val" id="valFloorPeak">—</div>
+        <div class="meter-sub" id="valSweeps">0 sweeps</div>
+      </div>
+    </section>
+
+    <!-- Interactive RF Spectrum Canvas -->
+    <section class="rf-cabinet">
+      <div class="rf-header">
+        <div class="rf-title-row">
+          <span class="rf-tag">FORMETCO RF ANALYZER</span>
+          <span class="status-pill" id="statusPill">
+            <span class="status-dot"></span>
+            <span id="statusText">Idle</span>
+          </span>
+          <span style="font-family:var(--mono);font-size:11.5px;color:var(--muted);" id="deviceInfoText">US FCC Wireless Mic Compliance Active</span>
+        </div>
+
+        <div class="rf-toggles">
+          <button id="btnToggleTv" class="btn btn-sm btn-active">US TV Channels</button>
+          <button id="btnToggleBanned" class="btn btn-sm btn-active">US Banned Bands</button>
+          <button id="btnToggleMaxHold" class="btn btn-sm btn-active">Max Hold</button>
+          <button id="btnExportReport" class="btn btn-primary btn-sm">Export 4K JPG Report</button>
+        </div>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="rfCanvas"></canvas>
+        <div class="hover-readout" id="hoverReadout"></div>
+      </div>
+
+      <div class="rf-legend">
+        <div class="legend-items">
+          <span><span class="legend-dot" style="background:#22e564"></span>Live RF Sweep</span>
+          <span><span class="legend-dot" style="background:#ffb000"></span>Max Hold Trace</span>
+          <span><span class="legend-dot" style="background:#38bdf8"></span>Exclusion Threshold</span>
+          <span><span class="legend-dot" style="background:#b1000f"></span>US FCC Banned (Illegal)</span>
+        </div>
+        <span id="rangeLabel">470 — 663 MHz</span>
+      </div>
+    </section>
+
+    <!-- Two-Column Coordination Results: Open Legal Ranges vs Definite Do Not Use -->
+    <section class="analysis-grid">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">
+            <span>Suggested Open Wireless Mic Ranges (US FCC Legal)</span>
+            <span class="count-pill good" id="openListCount">0</span>
+          </h3>
+          <button id="btnCopyOpen" class="btn btn-sm">Copy</button>
+        </div>
+        <div class="card-body" id="openRangesList">
+          <div class="empty-note">Start a USB RF scan, Shure receiver scan, import a CSV sweep, or click <strong>Simulate RF Scan</strong> to coordinate legal open wireless microphone frequencies.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">
+            <span>Definite DO NOT USE Frequencies</span>
+            <span class="count-pill danger" id="avoidListCount">0</span>
+          </h3>
+        </div>
+        <div class="card-body" id="avoidRangesList">
+          <div class="empty-note">Active high-RF interference (DTV channels, local wireless carriers) and US FCC banned bands within your scan range will be flagged here.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="fcc_us.js"></script>
+  <script src="scanners.js"></script>
+  <script src="report_exporter.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
