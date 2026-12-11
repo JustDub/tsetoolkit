@@ -220,7 +220,7 @@ window.RtaDsp = (function () {
             prominence: cand.prominence,
             title: `${Venues.formatHz(cand.hz)} (${Venues.hzToNote(cand.hz)})`,
             description: `Sustained narrow-band ringing (+${cand.prominence.toFixed(1)} dB above surrounding spectrum).`,
-            fix: `Notch -${cutDb} dB at ${Venues.formatHz(cand.hz)} (Q = 10–16) or cut ${Venues.formatHz(isoBand)} on 31-band GEQ`,
+            fix: `Notch -${cutDb} dB at ${Venues.formatHz(cand.hz)} (Q = 10–16)`,
           };
           activeRings.push(ringObj);
 

@@ -35,7 +35,8 @@ window.RtaReportExporter = (function () {
 
   function stripGeqText(fixStr) {
     return String(fixStr ?? "")
-      .replace(/\s+or\s+cut\s+[^.]*?\b31-band\s+GEQ\.?/gi, "")
+      .replace(/\s+or\s+cut\s+.*$/i, "")
+      .replace(/\s*\(?\s*31-band\s*GEQ[^)]*\)?/gi, "")
       .replace(/\s*\(?\s*GEQ[^)]*\)?/gi, "")
       .trim();
   }

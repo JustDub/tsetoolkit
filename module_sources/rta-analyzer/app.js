@@ -768,7 +768,7 @@
     countPill.classList.toggle("danger", history.length > 0);
 
     if (!history.length) {
-      container.innerHTML = `<div class="empty-note">Sustained narrow-band feedback rings will be locked and logged here with exact Hz and nearest 31-band GEQ frequency.</div>`;
+      container.innerHTML = `<div class="empty-note">Sustained narrow-band feedback rings will be locked and logged here with exact Hz and notch EQ suggestions.</div>`;
       return;
     }
 
@@ -777,7 +777,7 @@
         (r) => `
       <div class="issue-item severity-feedback">
         <div class="issue-top">
-          <span class="issue-freq">${esc(Venues.formatHz(r.hz))} <span style="font-weight:500;color:var(--muted);font-size:12px;">(GEQ ${esc(Venues.formatHz(r.isoBand))})</span></span>
+          <span class="issue-freq">${esc(Venues.formatHz(r.hz))} <span style="font-weight:500;color:var(--muted);font-size:12px;">(${esc(r.note)})</span></span>
           <span style="font-family:var(--mono);font-size:11px;color:var(--muted);">${esc(r.timestamp)} • +${r.prominence.toFixed(1)} dB</span>
         </div>
         <div class="issue-fix">${esc(r.fix)}</div>
@@ -1001,7 +1001,7 @@
         return;
       }
       const txt = history
-        .map((r) => `[${r.timestamp}] ${Venues.formatHz(r.hz)} (GEQ ${Venues.formatHz(r.isoBand)}) — ${r.fix}`)
+        .map((r) => `[${r.timestamp}] ${Venues.formatHz(r.hz)} (${r.note}) — ${r.fix}`)
         .join("\n");
       await toolkit.clipboard.copy(txt);
       toolkit.app.toast("Copied caught feedback frequencies to clipboard.", "success");
