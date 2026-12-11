@@ -1,7 +1,7 @@
 {
   "id": "rta-analyzer",
   "name": "Venue RTA Analyzer",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Real-time audio spectrum analyzer (1/3, 1/6, 1/12 octave + high-res FFT) with feedback ring detection and venue acoustic troubleshooting for stadiums and arenas.",
   "category": "Audio & Acoustics",
   "author": "Formetco TSE",

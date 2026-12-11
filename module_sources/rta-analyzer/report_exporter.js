@@ -33,6 +33,13 @@ window.RtaReportExporter = (function () {
     return cachedFormetcoLogo;
   }
 
+  function stripGeqText(fixStr) {
+    return String(fixStr ?? "")
+      .replace(/\s+or\s+cut\s+[^.]*?\b31-band\s+GEQ\.?/gi, "")
+      .replace(/\s*\(?\s*GEQ[^)]*\)?/gi, "")
+      .trim();
+  }
+
   function fillRoundRect(ctx, x, y, w, h, r, fill, stroke, lineWidth = 2) {
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, r);
@@ -214,7 +221,7 @@ window.RtaReportExporter = (function () {
     ctx.font = "800 34px 'Segoe UI', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("ACTIVE PROBLEM FREQUENCIES", M + 36, bodyY + 46);
+    ctx.fillText("ACTIVE PROBLEM FREQUENCIES & EQ SUGGESTIONS", M + 36, bodyY + 46);
 
     const activeIssues = a ? a.allIssues : [];
     const hasFb = activeIssues.some((it) => it.type === "feedback");
@@ -243,10 +250,10 @@ window.RtaReportExporter = (function () {
       ctx.font = "500 26px 'Segoe UI', sans-serif";
       ctx.fillText("Spectrum is balanced against the selected sports venue profile.", M + leftW / 2, bodyY + 675);
     } else {
-      const maxShown = 6;
+      const maxShown = 5;
       const shown = activeIssues.slice(0, maxShown);
       const cardGap = 22;
-      const cardH = Math.min(185, Math.floor((bodyH - 150 - cardGap * (shown.length - 1)) / shown.length));
+      const cardH = Math.min(220, Math.floor((bodyH - 150 - cardGap * (shown.length - 1)) / shown.length));
 
       shown.forEach((it, idx) => {
         const cy = bodyY + 122 + idx * (cardH + cardGap);
@@ -272,15 +279,15 @@ window.RtaReportExporter = (function () {
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillStyle = "#ffffff";
-        ctx.font = "800 32px Consolas, monospace";
-        ctx.fillText(wrapLines(ctx, it.title, cw - 310, 1)[0], cx + 28, cy + 24);
+        ctx.font = "800 31px Consolas, monospace";
+        ctx.fillText(wrapLines(ctx, it.title, cw - 310, 1)[0], cx + 28, cy + 20);
 
         ctx.font = "800 20px 'Segoe UI', sans-serif";
         const bw = ctx.measureText(it.badge).width + 34;
         fillRoundRect(
           ctx,
           cx + cw - bw - 22,
-          cy + 22,
+          cy + 18,
           bw,
           38,
           8,
@@ -291,15 +298,25 @@ window.RtaReportExporter = (function () {
         ctx.fillStyle = "#ffffff";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(it.badge, cx + cw - bw / 2 - 22, cy + 41);
+        ctx.fillText(it.badge, cx + cw - bw / 2 - 22, cy + 37);
 
-        // Measured Description Only (No EQ/GEQ suggestions)
+        // Description
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillStyle = "#cbd5e1";
-        ctx.font = "500 26px 'Segoe UI', sans-serif";
-        const descLines = wrapLines(ctx, it.description, cw - 56, 3);
-        descLines.forEach((ln, li) => ctx.fillText(ln, cx + 28, cy + 78 + li * 34));
+        ctx.font = "500 24px 'Segoe UI', sans-serif";
+        const descLines = wrapLines(ctx, it.description, cw - 56, 2);
+        descLines.forEach((ln, li) => ctx.fillText(ln, cx + 28, cy + 70 + li * 30));
+
+        // Parametric EQ Suggestion (no GEQ text)
+        const cleanFix = stripGeqText(it.fix);
+        if (cleanFix) {
+          ctx.fillStyle = "#22e564";
+          ctx.font = "700 24px Consolas, monospace";
+          const fixY = cy + (descLines.length > 1 ? 140 : 114);
+          const fixLines = wrapLines(ctx, `EQ Suggestion: ${cleanFix}`, cw - 56, 2);
+          fixLines.forEach((ln, li) => ctx.fillText(ln, cx + 28, fixY + li * 28));
+        }
       });
     }
 
@@ -369,13 +386,10 @@ window.RtaReportExporter = (function () {
         ctx.fillText(`${r.timestamp}   •   +${r.prominence.toFixed(1)} dB`, rx + rw - 24, ry + 24);
 
         ctx.textAlign = "left";
-        ctx.fillStyle = "#cbd5e1";
-        ctx.font = "500 24px 'Segoe UI', sans-serif";
-        ctx.fillText(
-          `Peak level: ${Number.isFinite(r.db) ? r.db.toFixed(1) : "—"} dBFS  •  Sustained narrow-band feedback ring`,
-          rx + 26,
-          ry + 68
-        );
+        ctx.fillStyle = "#22e564";
+        ctx.font = "700 24px Consolas, monospace";
+        const cleanFix = stripGeqText(r.fix);
+        ctx.fillText(wrapLines(ctx, `EQ Suggestion: ${cleanFix}`, rw - 52, 1)[0], rx + 26, ry + 68);
       });
     }
 

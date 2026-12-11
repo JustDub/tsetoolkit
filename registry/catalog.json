@@ -1,12 +1,12 @@
 {
   "name": "Formetco TSE Toolkit \u2014 Official GitHub Registry",
   "repository": "https://github.com/JustDub/tsetoolkit",
-  "updatedAt": "2026-12-11T00:30:01Z",
+  "updatedAt": "2026-12-11T00:34:29Z",
   "modules": [
     {
       "id": "rta-analyzer",
       "name": "Venue RTA Analyzer",
-      "version": "1.2.1",
+      "version": "1.2.2",
       "description": "Real-time audio spectrum analyzer (1/3, 1/6, 1/12 octave + high-res FFT) with feedback ring detection and venue acoustic troubleshooting for stadiums and arenas.",
       "category": "Audio & Acoustics",
       "author": "Formetco TSE",
@@ -29,9 +29,9 @@
         "files"
       ],
       "minToolkitVersion": "1.0.0",
-      "downloadUrl": "packages/rta-analyzer-v1.2.1.zip",
-      "sha256": "93d0b0207e7be76d6ee5e5dba6271d79455bf8c3dc85b4bf9b6d114dda4c3d9a",
-      "publishedAt": "2026-12-11T00:30:01Z"
+      "downloadUrl": "packages/rta-analyzer-v1.2.2.zip",
+      "sha256": "8730b720e9dc330ee468d42b6a40a07e22671a826ba960935086b633476aa614",
+      "publishedAt": "2026-12-11T00:34:29Z"
     },
     {
       "id": "serial-data-parser",
