@@ -1,0 +1,13 @@
+{
+  "id": "ip-scanner",
+  "name": "IP Network Scanner",
+  "version": "1.0.0",
+  "description": "Select any LAN/WAN network adapter and scan IP ranges or subnets to discover active devices, hostnames, MAC addresses, vendors, and open ports with branded 4K JPG export.",
+  "category": "Network & Diagnostics",
+  "author": "Formetco TSE",
+  "icon": "globe",
+  "entry": "index.html",
+  "minToolkitVersion": "1.0.0",
+  "tags": ["ip", "scanner", "network", "lan", "wan", "subnet", "ping", "arp", "mac", "ports", "shure", "novastar"],
+  "permissions": ["shell", "network", "launch", "storage", "clipboard", "files"]
+}

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IP Network Scanner</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="page">
+    <!-- Adapter, IP Range & 4K Report Branding Control Bar -->
+    <section class="control-deck">
+      <div class="deck-row">
+        <div class="field col-nic">
+          <label for="selAdapter">Network Interface (LAN / WAN / Wi-Fi / USB Ethernet)</label>
+          <div class="input-group">
+            <select id="selAdapter" class="select"></select>
+            <button id="btnRefreshNics" class="btn btn-icon" title="Refresh LAN/WAN network adapters">↻</button>
+          </div>
+        </div>
+
+        <div class="field col-preset">
+          <label for="selRangePreset">IP Range Preset</label>
+          <select id="selRangePreset" class="select"></select>
+        </div>
+
+        <div class="field col-ports">
+          <label for="selPortProfile">Service / Port Probe</label>
+          <select id="selPortProfile" class="select">
+            <option value="av_standard" selected>AV / Stadium Ports (80,443,22,23,2202,554,8080)</option>
+            <option value="web_only">Web &amp; Admin Only (80, 443, 8080, 3389)</option>
+            <option value="ping_only">Fast Ping + ARP Only (No Port Probe)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="deck-row">
+        <div class="field col-ip">
+          <label for="inpStartIp">Start IP Address</label>
+          <input id="inpStartIp" type="text" class="input mono-input" value="192.168.1.1" placeholder="192.168.1.1" />
+        </div>
+
+        <div class="field col-ip">
+          <label for="inpEndIp">End IP Address</label>
+          <input id="inpEndIp" type="text" class="input mono-input" value="192.168.1.254" placeholder="192.168.1.254" />
+        </div>
+
+        <div class="field col-site">
+          <label for="inpSiteName">Site / Venue Name (for 4K Report)</label>
+          <input id="inpSiteName" type="text" class="input" placeholder="e.g. Mercer Stadium — Control Room" />
+        </div>
+
+        <div class="field col-logo">
+          <label>School / Venue Logo</label>
+          <div class="logo-picker">
+            <img id="schoolLogoPreview" class="school-logo-thumb" alt="School logo" style="display:none;" />
+            <button id="btnPickSchoolLogo" class="btn" style="flex:1;" title="Add a school or venue logo to the 4K JPG export">Add Logo</button>
+            <button id="btnClearSchoolLogo" class="btn btn-icon" title="Remove school/venue logo" style="display:none;">×</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="deck-row">
+        <div class="col-actions">
+          <div class="action-group">
+            <button id="btnCopyCsv" class="btn">Copy Table (CSV)</button>
+            <button id="btnExportReport" class="btn btn-primary">Export 4K JPG Report</button>
+          </div>
+          <div class="action-group">
+            <button id="btnClear" class="btn">Clear</button>
+            <button id="btnSimulate" class="btn" title="Simulate a realistic Formetco stadium AV/LED network scan">Simulate Network</button>
+            <button id="btnScan" class="btn btn-primary">Start IP Scan</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="progress-bar-wrap" id="progressWrap">
+        <div class="progress-bar-fill" id="progressFill"></div>
+      </div>
+    </section>
+
+    <!-- Selected Adapter & Scan Summary Strip -->
+    <section class="meters-strip">
+      <div class="meter-card">
+        <div class="meter-label">Selected LAN / WAN Interface</div>
+        <div class="meter-val" id="valAdapterIp">—</div>
+        <div class="meter-sub" id="valAdapterMeta">Select a network port above</div>
+      </div>
+
+      <div class="meter-card">
+        <div class="meter-label">Default Gateway / Subnet</div>
+        <div class="meter-val" id="valGateway">—</div>
+        <div class="meter-sub" id="valSubnetRange">Range: —</div>
+      </div>
+
+      <div class="meter-card good">
+        <div class="meter-label">Online Devices Found</div>
+        <div class="meter-val" id="valFoundCount">0</div>
+        <div class="meter-sub" id="valScanProgress">Ready</div>
+      </div>
+
+      <div class="meter-card">
+        <div class="meter-label">Last Scan Duration</div>
+        <div class="meter-val" id="valDuration">—</div>
+        <div class="meter-sub" id="valHostsChecked">0 IPs scanned</div>
+      </div>
+    </section>
+
+    <!-- Discovered Devices Table -->
+    <section class="results-cabinet">
+      <div class="results-header">
+        <div class="results-title-row">
+          <span class="tag">FORMETCO IP SCANNER</span>
+          <span class="status-pill" id="statusPill">
+            <span class="status-dot"></span>
+            <span id="statusText">Idle</span>
+          </span>
+        </div>
+
+        <div class="results-tools">
+          <input id="inpFilter" type="search" class="search-mini" placeholder="Filter IP, hostname, MAC, vendor..." />
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="device-table">
+          <thead>
+            <tr>
+              <th>IP Address</th>
+              <th>Hostname</th>
+              <th>MAC Address</th>
+              <th>Vendor / Device</th>
+              <th>Open Ports / Services</th>
+              <th>Latency</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="deviceTableBody">
+            <tr>
+              <td colspan="7" class="empty-cell">
+                Select a LAN/WAN interface and IP range, then click <strong>Start IP Scan</strong> (or <strong>Simulate Network</strong> to preview).
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="network_engine.js"></script>
+  <script src="report_exporter.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
