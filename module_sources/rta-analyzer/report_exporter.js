@@ -141,19 +141,19 @@ window.RtaReportExporter = (function () {
     ctx.font = "800 72px 'Segoe UI', sans-serif";
     const mainHeadline = snapshot.siteName
       ? snapshot.siteName
-      : "VENUE RTA & EQ DIAGNOSTIC REPORT";
+      : "VENUE RTA DIAGNOSTIC REPORT";
     ctx.fillText(wrapLines(ctx, mainHeadline, titleMaxW, 1)[0], titleX, 108);
 
     ctx.fillStyle = "#a1a8b3";
     ctx.font = "600 34px 'Segoe UI', sans-serif";
     const subHeadline = snapshot.siteName
-      ? `Venue RTA & EQ Diagnostic Report  •  ${snapshot.venue.name}`
+      ? `Venue RTA Diagnostic Report  •  ${snapshot.venue.name}`
       : snapshot.venue.name;
     ctx.fillText(wrapLines(ctx, subHeadline, titleMaxW, 1)[0], titleX, 206);
 
     // 3. Measurement Metadata Summary Strip (y: 355..565)
     const metaY = 355;
-    const metaH = 205;
+    const metaH = 210;
     fillRoundRect(ctx, M, metaY, W - M * 2, metaH, 20, "#13151a", "#282c36", 2.5);
     fillRoundRect(ctx, M, metaY, 12, metaH, [20, 0, 0, 20], "#b1000f");
 
@@ -161,7 +161,7 @@ window.RtaReportExporter = (function () {
     const clarityVal = a && a.clarityScore !== null ? `${a.clarityScore}/100 (${a.clarityLabel})` : "N/A";
     const domPeakVal =
       a && a.dominantHz
-        ? `${Venues.formatHz(a.dominantHz)} (${Venues.hzToNote(a.dominantHz)}) • GEQ ${Venues.formatHz(Venues.nearestIsoBand(a.dominantHz))}`
+        ? `${Venues.formatHz(a.dominantHz)} (${Venues.hzToNote(a.dominantHz)})`
         : "N/A";
 
     const metaCells = [
@@ -191,30 +191,15 @@ window.RtaReportExporter = (function () {
       ctx.fillText(wrapLines(ctx, v, colW - 36, 1)[0], cx, cy + 32);
     });
 
-    // 4. Venue Acoustic Guidance Banner (y: 594..704)
-    const guideY = 594;
-    const guideH = 112;
-    fillRoundRect(ctx, M, guideY, W - M * 2, guideH, 16, "rgba(177, 0, 15, 0.12)", "rgba(177, 0, 15, 0.42)", 2);
-    ctx.fillStyle = "#ff8a93";
-    ctx.font = "800 23px 'Segoe UI', sans-serif";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    ctx.fillText("VENUE ACOUSTIC GUIDANCE", M + 32, guideY + 18);
-
-    ctx.fillStyle = "#f1f5f9";
-    ctx.font = "500 25px 'Segoe UI', sans-serif";
-    const guideLines = wrapLines(ctx, snapshot.venue.advice, W - M * 2 - 64, 2);
-    guideLines.forEach((ln, i) => ctx.fillText(ln, M + 32, guideY + 50 + i * 30));
-
-    // 5. Main Two-Column Report Body (y: 740..2010)
-    const bodyY = 740;
-    const bodyH = 1270;
+    // 4. Main Two-Column Report Body (y: 605..2010 — no venue acoustic guidance or GEQ suggestions)
+    const bodyY = 605;
+    const bodyH = 1405;
     const colGap = 44;
     const leftW = Math.floor((W - M * 2 - colGap) * 0.54);
     const rightW = W - M * 2 - colGap - leftW;
     const rightX = M + leftW + colGap;
 
-    // --- LEFT SECTION: ACTIVE PROBLEM FREQUENCIES & EQ RECOMMENDATIONS ---
+    // --- LEFT SECTION: ACTIVE PROBLEM FREQUENCIES ---
     fillRoundRect(ctx, M, bodyY, leftW, bodyH, 22, "#13151a", "#282c36", 2.5);
     ctx.save();
     ctx.beginPath();
@@ -229,7 +214,7 @@ window.RtaReportExporter = (function () {
     ctx.font = "800 34px 'Segoe UI', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("ACTIVE PROBLEM FREQUENCIES & EQ FIXES", M + 36, bodyY + 46);
+    ctx.fillText("ACTIVE PROBLEM FREQUENCIES", M + 36, bodyY + 46);
 
     const activeIssues = a ? a.allIssues : [];
     const hasFb = activeIssues.some((it) => it.type === "feedback");
@@ -253,15 +238,15 @@ window.RtaReportExporter = (function () {
       ctx.fillStyle = "#22e564";
       ctx.font = "700 34px 'Segoe UI', sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("No Active Problem Frequencies Detected", M + leftW / 2, bodyY + 560);
+      ctx.fillText("No Active Problem Frequencies Detected", M + leftW / 2, bodyY + 620);
       ctx.fillStyle = "#9aa2b1";
       ctx.font = "500 26px 'Segoe UI', sans-serif";
-      ctx.fillText("Spectrum is balanced against the selected sports venue target.", M + leftW / 2, bodyY + 615);
+      ctx.fillText("Spectrum is balanced against the selected sports venue profile.", M + leftW / 2, bodyY + 675);
     } else {
-      const maxShown = 5;
+      const maxShown = 6;
       const shown = activeIssues.slice(0, maxShown);
       const cardGap = 22;
-      const cardH = Math.min(210, Math.floor((bodyH - 150 - cardGap * (shown.length - 1)) / shown.length));
+      const cardH = Math.min(185, Math.floor((bodyH - 150 - cardGap * (shown.length - 1)) / shown.length));
 
       shown.forEach((it, idx) => {
         const cy = bodyY + 122 + idx * (cardH + cardGap);
@@ -287,15 +272,15 @@ window.RtaReportExporter = (function () {
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillStyle = "#ffffff";
-        ctx.font = "800 30px Consolas, monospace";
-        ctx.fillText(wrapLines(ctx, it.title, cw - 300, 1)[0], cx + 28, cy + 20);
+        ctx.font = "800 32px Consolas, monospace";
+        ctx.fillText(wrapLines(ctx, it.title, cw - 310, 1)[0], cx + 28, cy + 24);
 
         ctx.font = "800 20px 'Segoe UI', sans-serif";
         const bw = ctx.measureText(it.badge).width + 34;
         fillRoundRect(
           ctx,
           cx + cw - bw - 22,
-          cy + 18,
+          cy + 22,
           bw,
           38,
           8,
@@ -306,22 +291,15 @@ window.RtaReportExporter = (function () {
         ctx.fillStyle = "#ffffff";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(it.badge, cx + cw - bw / 2 - 22, cy + 37);
+        ctx.fillText(it.badge, cx + cw - bw / 2 - 22, cy + 41);
 
-        // Description
+        // Measured Description Only (No EQ/GEQ suggestions)
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillStyle = "#cbd5e1";
-        ctx.font = "500 24px 'Segoe UI', sans-serif";
-        const descLines = wrapLines(ctx, it.description, cw - 52, 2);
-        descLines.forEach((ln, li) => ctx.fillText(ln, cx + 28, cy + 68 + li * 30));
-
-        // EQ Fix line
-        ctx.fillStyle = "#22e564";
-        ctx.font = "700 24px Consolas, monospace";
-        const fixY = cy + (descLines.length > 1 ? 136 : 114);
-        const fixLines = wrapLines(ctx, `EQ Fix: ${it.fix}`, cw - 52, 2);
-        fixLines.forEach((ln, li) => ctx.fillText(ln, cx + 28, fixY + li * 28));
+        ctx.font = "500 26px 'Segoe UI', sans-serif";
+        const descLines = wrapLines(ctx, it.description, cw - 56, 3);
+        descLines.forEach((ln, li) => ctx.fillText(ln, cx + 28, cy + 78 + li * 34));
       });
     }
 
@@ -363,13 +341,13 @@ window.RtaReportExporter = (function () {
       ctx.fillStyle = "#9aa2b1";
       ctx.font = "600 32px 'Segoe UI', sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("No Feedback Rings Logged", rightX + rightW / 2, bodyY + 560);
+      ctx.fillText("No Feedback Rings Logged", rightX + rightW / 2, bodyY + 620);
       ctx.font = "500 25px 'Segoe UI', sans-serif";
-      ctx.fillText("Any sustained ringing caught during testing appears here.", rightX + rightW / 2, bodyY + 615);
+      ctx.fillText("Any sustained ringing caught during testing appears here.", rightX + rightW / 2, bodyY + 675);
     } else {
-      const shownRings = ringHistory.slice(0, 7);
+      const shownRings = ringHistory.slice(0, 9);
       const rGap = 18;
-      const rH = Math.min(152, Math.floor((bodyH - 150 - rGap * (shownRings.length - 1)) / shownRings.length));
+      const rH = Math.min(126, Math.floor((bodyH - 150 - rGap * (shownRings.length - 1)) / shownRings.length));
 
       shownRings.forEach((r, idx) => {
         const ry = bodyY + 122 + idx * (rH + rGap);
@@ -382,23 +360,22 @@ window.RtaReportExporter = (function () {
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillStyle = "#ffffff";
-        ctx.font = "800 30px Consolas, monospace";
-        ctx.fillText(
-          `${Venues.formatHz(r.hz)} (${r.note})   •   GEQ ${Venues.formatHz(r.isoBand)}`,
-          rx + 26,
-          ry + 18
-        );
+        ctx.font = "800 32px Consolas, monospace";
+        ctx.fillText(`${Venues.formatHz(r.hz)} (${r.note})`, rx + 26, ry + 20);
 
         ctx.textAlign = "right";
         ctx.fillStyle = "#ff8a93";
-        ctx.font = "700 23px Consolas, monospace";
-        ctx.fillText(`${r.timestamp}   +${r.prominence.toFixed(1)} dB`, rx + rw - 24, ry + 22);
+        ctx.font = "700 24px Consolas, monospace";
+        ctx.fillText(`${r.timestamp}   •   +${r.prominence.toFixed(1)} dB`, rx + rw - 24, ry + 24);
 
         ctx.textAlign = "left";
-        ctx.fillStyle = "#22e564";
-        ctx.font = "700 23px Consolas, monospace";
-        const fixLines = wrapLines(ctx, r.fix, rw - 52, 2);
-        fixLines.forEach((ln, li) => ctx.fillText(ln, rx + 26, ry + 66 + li * 29));
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "500 24px 'Segoe UI', sans-serif";
+        ctx.fillText(
+          `Peak level: ${Number.isFinite(r.db) ? r.db.toFixed(1) : "—"} dBFS  •  Sustained narrow-band feedback ring`,
+          rx + 26,
+          ry + 68
+        );
       });
     }
 
