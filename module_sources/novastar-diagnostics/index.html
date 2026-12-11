@@ -366,6 +366,39 @@
               <div class="layout-summary" id="valBoardResolution">Canvas: —</div>
             </div>
 
+            <!-- Interactive Click & Drag Editing Toolbar -->
+            <div class="drag-toolbar">
+              <div class="drag-tool-group" id="editModeBtns">
+                <span class="drag-label">EDIT TOOL</span>
+                <button class="tool-btn active" data-edit="inspect" title="Click any cabinet to inspect its details">Inspect</button>
+                <button class="tool-btn" data-edit="wire" title="Click and drag across cabinets to draw Ethernet port daisy-chain wiring">Drag-Wire Ports</button>
+                <button class="tool-btn" data-edit="move" title="Click and drag cabinets anywhere on the canvas to build custom shapes or cutouts">Drag-Move Cabinets</button>
+              </div>
+
+              <div class="drag-tool-group" id="wireToolOpts" style="display:none;">
+                <label class="drag-label" for="selWirePort">ACTIVE PORT</label>
+                <select id="selWirePort" class="select select-sm"></select>
+                <button id="btnClearWirePort" class="btn btn-xs" title="Unassign all cabinets on the selected port">Clear Port</button>
+              </div>
+
+              <div class="drag-tool-group" id="moveToolOpts" style="display:none;">
+                <label class="snap-check">
+                  <input id="chkSnapGrid" type="checkbox" checked />
+                  <span>Snap to Grid</span>
+                </label>
+                <button id="btnAddCabinet" class="btn btn-xs" title="Add a new cabinet to the board canvas">+ Add Cabinet</button>
+                <button id="btnDeleteCabinet" class="btn btn-xs btn-xs-danger" title="Remove the currently selected cabinet (creates cutouts)">Remove Selected</button>
+              </div>
+
+              <div class="drag-tool-group" style="margin-left:auto;">
+                <button id="btnUndoLayout" class="btn btn-xs" disabled title="Undo last drag/layout change">↶ Undo</button>
+              </div>
+            </div>
+
+            <div class="drag-hint-line" id="valDragHint">
+              Click any cabinet to inspect its port, pixel coordinates, temperature, and voltage. Switch to <strong>Drag-Wire Ports</strong> or <strong>Drag-Move Cabinets</strong> above for custom click-and-drag editing.
+            </div>
+
             <div class="board-stage">
               <div class="board-canvas-wrap">
                 <canvas id="boardCanvas" width="960" height="480"></canvas>

@@ -1,7 +1,7 @@
 {
   "name": "Formetco TSE Toolkit \u2014 Official GitHub Registry",
   "repository": "https://github.com/JustDub/tsetoolkit",
-  "updatedAt": "2026-12-11T03:03:31Z",
+  "updatedAt": "2026-12-11T03:14:01Z",
   "modules": [
     {
       "id": "audio-test-suite",
@@ -73,7 +73,7 @@
     {
       "id": "novastar-diagnostics",
       "name": "NovaStar Diagnostics",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "description": "Discover and troubleshoot NovaStar LED processors (H-Series H2/H5/H9/H15/H20, VX, MCTRL, COEX MX): multi-screen presets & layers, modular slots, mapping, test patterns, board layouts, active/inactive I/O, brightness, Read/Send Hardware, and power/thermal telemetry with 4K JPG export.",
       "category": "LED & Video Systems",
       "author": "Formetco TSE",
@@ -106,9 +106,9 @@
         "clipboard"
       ],
       "minToolkitVersion": "1.0.0",
-      "downloadUrl": "packages/novastar-diagnostics-v1.1.0.zip",
-      "sha256": "21165ccd6863ab6cd17903ded42d6d7d28ee6927da4b186bc327a1d4189ac386",
-      "publishedAt": "2026-12-11T03:03:31Z"
+      "downloadUrl": "packages/novastar-diagnostics-v1.2.0.zip",
+      "sha256": "880bcd693b835a27c274cded53aa3b975e71f34be541b44e77bbbe4f165a2451",
+      "publishedAt": "2026-12-11T03:14:01Z"
     },
     {
       "id": "rf-analyzer",

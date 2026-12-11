@@ -16,6 +16,12 @@
     selectedProcId: null,
     activeTab: "controls",
     overlayMode: "topology", // topology | mapping | thermal | power
+    editMode: "inspect", // inspect | wire | move
+    activeWirePort: 1,
+    snapToGrid: true,
+    dragMove: null, // { cabId, offsetWx, offsetWy, previewX, previewY, w, h, moved }
+    dragWire: null, // { port, visitedIds, lastCab, cursorX, cursorY }
+    undoStack: [],
     selectedCabId: null,
     pollTimerId: null,
     schoolLogoDataUrl: "",
@@ -95,10 +101,19 @@
   const rngGridWidth = document.getElementById("rngGridWidth");
   const rngMoveSpeed = document.getElementById("rngMoveSpeed");
 
-  // Tab 2 Layout
+  // Tab 2 Layout & Click-and-Drag Controls
   const boardCanvas = document.getElementById("boardCanvas");
   const valBoardResolution = document.getElementById("valBoardResolution");
   const cabinetInspectorBody = document.getElementById("cabinetInspectorBody");
+  const wireToolOpts = document.getElementById("wireToolOpts");
+  const moveToolOpts = document.getElementById("moveToolOpts");
+  const selWirePort = document.getElementById("selWirePort");
+  const btnClearWirePort = document.getElementById("btnClearWirePort");
+  const chkSnapGrid = document.getElementById("chkSnapGrid");
+  const btnAddCabinet = document.getElementById("btnAddCabinet");
+  const btnDeleteCabinet = document.getElementById("btnDeleteCabinet");
+  const btnUndoLayout = document.getElementById("btnUndoLayout");
+  const valDragHint = document.getElementById("valDragHint");
   const inpLayCols = document.getElementById("inpLayCols");
   const inpLayRows = document.getElementById("inpLayRows");
   const inpCabW = document.getElementById("inpCabW");
@@ -459,6 +474,7 @@
     inpCabW.value = String(proc.layout.cabW);
     inpCabH.value = String(proc.layout.cabH);
     selLayRouting.value = proc.layout.routing || "row_snake_tl";
+    syncDragToolbarUI(proc);
     renderBoardCanvas();
     renderCabinetInspector();
 
@@ -595,12 +611,135 @@
       .join("");
   }
 
+  function syncDragToolbarUI(proc) {
+    wireToolOpts.style.display = state.editMode === "wire" ? "flex" : "none";
+    moveToolOpts.style.display = state.editMode === "move" ? "flex" : "none";
+    btnUndoLayout.disabled = state.undoStack.length === 0;
+    boardCanvas.style.cursor =
+      state.editMode === "move" ? "grab" : state.editMode === "wire" ? "crosshair" : "pointer";
+
+    const portCount = (proc?.outputs || []).length || 10;
+    if (state.activeWirePort > portCount) state.activeWirePort = 1;
+    selWirePort.innerHTML = Array.from({ length: portCount }, (_, idx) => {
+      const p = idx + 1;
+      const out = (proc?.outputs || []).find((o) => o.port === p);
+      const loadTxt = out && out.active ? ` (${out.cabinets}c • ${out.loadPct}%)` : " (Empty)";
+      return `<option value="${p}" ${p === state.activeWirePort ? "selected" : ""}>Port ${p}${loadTxt}</option>`;
+    }).join("");
+
+    if (state.editMode === "wire") {
+      valDragHint.innerHTML = `<strong>Drag-Wire Mode (Port ${state.activeWirePort}):</strong> Click and drag across cabinets in exact physical cable order (C1 → C2 → C3…). Dragging starts a fresh chain on Port ${state.activeWirePort}.`;
+    } else if (state.editMode === "move") {
+      valDragHint.innerHTML = `<strong>Drag-Move Mode:</strong> Click and drag any cabinet to rearrange the wall, make cutouts, or stagger rows. Use <strong>+ Add Cabinet</strong> / <strong>Remove Selected</strong> to customize the shape.`;
+    } else {
+      valDragHint.innerHTML = `Click any cabinet to inspect its port, pixel coordinates, temperature, and voltage. Switch to <strong>Drag-Wire Ports</strong> or <strong>Drag-Move Cabinets</strong> above for custom click-and-drag editing.`;
+    }
+  }
+
+  function pushLayoutUndoSnapshot(proc) {
+    if (!proc) return;
+    const snap = JSON.stringify({
+      procId: proc.id,
+      screenId: proc.activeScreenId ?? null,
+      layout: proc.layout,
+      cabinets: proc.cabinets,
+    });
+    state.undoStack.push(snap);
+    if (state.undoStack.length > 25) state.undoStack.shift();
+    btnUndoLayout.disabled = false;
+  }
+
+  function recalculateTopologyFromCabinets(proc) {
+    if (!proc) return;
+    const cabW = proc.layout?.cabW || 256;
+    const cabH = proc.layout?.cabH || 256;
+
+    // Re-index cardIndex per port cleanly and compute canvas bounds
+    const byPort = new Map();
+    let maxRight = cabW;
+    let maxBottom = cabH;
+    let maxCol = 0;
+    let maxRow = 0;
+
+    proc.cabinets.forEach((c) => {
+      c.x = Math.max(0, Math.round(c.x || 0));
+      c.y = Math.max(0, Math.round(c.y || 0));
+      c.col = Math.max(0, Math.round(c.x / cabW));
+      c.row = Math.max(0, Math.round(c.y / cabH));
+      maxRight = Math.max(maxRight, c.x + (c.w || cabW));
+      maxBottom = Math.max(maxBottom, c.y + (c.h || cabH));
+      maxCol = Math.max(maxCol, c.col);
+      maxRow = Math.max(maxRow, c.row);
+
+      if (c.port > 0) {
+        if (!byPort.has(c.port)) byPort.set(c.port, []);
+        byPort.get(c.port).push(c);
+      } else {
+        c.cardIndex = 0;
+      }
+    });
+
+    byPort.forEach((list, portNum) => {
+      list.sort((a, b) => (a.cardIndex || 999) - (b.cardIndex || 999));
+      list.forEach((c, idx) => {
+        c.cardIndex = idx + 1;
+        c.id = `P${portNum}-C${idx + 1}`;
+      });
+    });
+
+    let unwiredIdx = 1;
+    proc.cabinets.forEach((c) => {
+      if (!c.port || c.port <= 0) {
+        c.id = `UNW-${unwiredIdx++}`;
+      }
+    });
+
+    proc.layout.totalW = maxRight;
+    proc.layout.totalH = maxBottom;
+    proc.layout.cols = Math.max(1, maxCol + 1);
+    proc.layout.rows = Math.max(1, maxRow + 1);
+
+    const totalPorts = (proc.outputs || []).length || 10;
+    proc.outputs = Array.from({ length: totalPorts }, (_, idx) => {
+      const p = idx + 1;
+      const portCabs = proc.cabinets.filter((c) => c.port === p);
+      const pixels = portCabs.reduce((acc, c) => acc + (c.w || cabW) * (c.h || cabH), 0);
+      return {
+        port: p,
+        name: `Ethernet Port ${p}`,
+        type: "RJ45 1G",
+        active: portCabs.length > 0,
+        cabinets: portCabs.length,
+        pixels,
+        maxPixels: 650000,
+        loadPct: Math.round((pixels / 650000) * 100),
+        backupOf: null,
+      };
+    });
+
+    // Keep active H-Series screen object synced
+    if (proc.protocol === "hseries" && Array.isArray(proc.screens)) {
+      const scr = proc.screens.find((s) => s.id === proc.activeScreenId);
+      if (scr) {
+        scr.layout = proc.layout;
+        scr.cabinets = proc.cabinets;
+        scr.outputs = proc.outputs;
+      }
+    }
+
+    proc.dirty = true;
+  }
+
   function renderBoardCanvas() {
     const proc = currentProc();
     if (!proc) return;
     BoardCanvas.drawBoard(boardCanvas, proc, {
       overlay: state.overlayMode,
+      editMode: state.editMode,
+      activeWirePort: state.activeWirePort,
       selectedCabId: state.selectedCabId,
+      dragMove: state.dragMove,
+      dragWire: state.dragWire,
     });
   }
 
@@ -1053,7 +1192,7 @@
     btnSaveConfigBackup.addEventListener("click", exportConfigBackup);
     btnLoadConfigBackup.addEventListener("click", loadConfigBackup);
 
-    // Tab 2: Overlay modes, Canvas click hit-test, Layout editor
+    // Tab 2: Overlay modes, Click & Drag Edit Tools, Canvas Drag Handlers, Layout editor
     document.querySelectorAll("#overlayModeBtns .ov-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.overlayMode = btn.getAttribute("data-ov");
@@ -1062,18 +1201,265 @@
       });
     });
 
-    boardCanvas.addEventListener("click", (e) => {
+    document.querySelectorAll("#editModeBtns .tool-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.editMode = btn.getAttribute("data-edit") || "inspect";
+        state.dragMove = null;
+        state.dragWire = null;
+        document.querySelectorAll("#editModeBtns .tool-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        syncDragToolbarUI(currentProc());
+        renderBoardCanvas();
+      });
+    });
+
+    selWirePort.addEventListener("change", () => {
+      state.activeWirePort = Number(selWirePort.value) || 1;
+      syncDragToolbarUI(currentProc());
+      renderBoardCanvas();
+    });
+
+    chkSnapGrid.addEventListener("change", () => {
+      state.snapToGrid = chkSnapGrid.checked;
+    });
+
+    btnClearWirePort.addEventListener("click", () => {
+      const proc = currentProc();
+      if (!proc) return;
+      pushLayoutUndoSnapshot(proc);
+      proc.cabinets.forEach((c) => {
+        if (c.port === state.activeWirePort) {
+          c.port = 0;
+          c.cardIndex = 0;
+        }
+      });
+      recalculateTopologyFromCabinets(proc);
+      renderFleet();
+      renderWorkbench();
+      toolkit.app.toast(`Cleared wiring on Ethernet Port ${state.activeWirePort}.`, "info", 2000);
+    });
+
+    btnAddCabinet.addEventListener("click", () => {
+      const proc = currentProc();
+      if (!proc) return;
+      pushLayoutUndoSnapshot(proc);
+      const cabW = proc.layout?.cabW || 256;
+      const cabH = proc.layout?.cabH || 256;
+      // Place in first open grid slot
+      const occupied = new Set(proc.cabinets.map((c) => `${Math.round(c.x / cabW)},${Math.round(c.y / cabH)}`));
+      let nx = 0;
+      let ny = 0;
+      let placed = false;
+      for (let r = 0; r <= proc.layout.rows && !placed; r++) {
+        for (let c = 0; c <= proc.layout.cols && !placed; c++) {
+          if (!occupied.has(`${c},${r}`)) {
+            nx = c * cabW;
+            ny = r * cabH;
+            placed = true;
+          }
+        }
+      }
+      const newCab = {
+        id: `NEW-${Date.now()}`,
+        port: state.activeWirePort || 1,
+        cardIndex: 999,
+        col: Math.round(nx / cabW),
+        row: Math.round(ny / cabH),
+        x: nx,
+        y: ny,
+        w: cabW,
+        h: cabH,
+        tempC: 37.0,
+        voltage: 5.01,
+        powerW: Math.round(95 + (cabW * cabH) / 900),
+        ber: "0.00e0",
+        status: "Healthy",
+        firmware: "V4.8.2.0",
+      };
+      proc.cabinets.push(newCab);
+      recalculateTopologyFromCabinets(proc);
+      state.selectedCabId = newCab.id;
+      renderFleet();
+      renderWorkbench();
+      toolkit.app.toast(`Added cabinet at (${nx}, ${ny}) — drag it into position.`, "success", 2200);
+    });
+
+    btnDeleteCabinet.addEventListener("click", () => {
+      const proc = currentProc();
+      if (!proc || !state.selectedCabId) {
+        toolkit.app.toast("Select a cabinet on the board first to remove it.", "warning");
+        return;
+      }
+      pushLayoutUndoSnapshot(proc);
+      proc.cabinets = proc.cabinets.filter((c) => c.id !== state.selectedCabId);
+      state.selectedCabId = proc.cabinets[0]?.id || null;
+      recalculateTopologyFromCabinets(proc);
+      renderFleet();
+      renderWorkbench();
+      toolkit.app.toast("Removed cabinet from custom layout.", "info", 1800);
+    });
+
+    btnUndoLayout.addEventListener("click", () => {
+      const proc = currentProc();
+      if (!proc || !state.undoStack.length) return;
+      const last = JSON.parse(state.undoStack.pop());
+      if (last.procId === proc.id) {
+        proc.layout = last.layout;
+        proc.cabinets = last.cabinets;
+        recalculateTopologyFromCabinets(proc);
+        renderFleet();
+        renderWorkbench();
+        toolkit.app.toast("Undid last board layout change.", "info", 1600);
+      }
+    });
+
+    // Mouse Click & Drag handlers on Board Canvas
+    boardCanvas.addEventListener("mousedown", (e) => {
+      const proc = currentProc();
+      if (!proc) return;
       const cab = BoardCanvas.hitTest(boardCanvas, e.clientX, e.clientY);
-      if (cab) {
+
+      if (state.editMode === "inspect") {
+        if (cab) {
+          state.selectedCabId = cab.id;
+          renderBoardCanvas();
+          renderCabinetInspector();
+        }
+        return;
+      }
+
+      if (state.editMode === "move" && cab) {
+        const wpt = BoardCanvas.clientToWorld(boardCanvas, e.clientX, e.clientY);
+        if (!wpt) return;
+        pushLayoutUndoSnapshot(proc);
         state.selectedCabId = cab.id;
+        state.dragMove = {
+          cabId: cab.id,
+          offsetWx: wpt.wx - cab.x,
+          offsetWy: wpt.wy - cab.y,
+          previewX: cab.x,
+          previewY: cab.y,
+          w: cab.w || proc.layout.cabW,
+          h: cab.h || proc.layout.cabH,
+          moved: false,
+        };
+        boardCanvas.style.cursor = "grabbing";
         renderBoardCanvas();
         renderCabinetInspector();
+        return;
+      }
+
+      if (state.editMode === "wire" && cab) {
+        pushLayoutUndoSnapshot(proc);
+        const port = state.activeWirePort || 1;
+        // Clear previous assignments on this port and start a fresh chain at the clicked cabinet
+        proc.cabinets.forEach((c) => {
+          if (c.port === port) {
+            c.port = 0;
+            c.cardIndex = 0;
+          }
+        });
+        cab.port = port;
+        cab.cardIndex = 1;
+        recalculateTopologyFromCabinets(proc);
+        state.selectedCabId = cab.id;
+        const cpt = BoardCanvas.clientToCanvas(boardCanvas, e.clientX, e.clientY);
+        state.dragWire = {
+          port,
+          visitedCabs: new Set([cab]),
+          lastCab: cab,
+          cursorX: cpt.x,
+          cursorY: cpt.y,
+        };
+        renderBoardCanvas();
+        renderCabinetInspector();
+      }
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      const proc = currentProc();
+      if (!proc) return;
+
+      if (state.dragMove) {
+        const wpt = BoardCanvas.clientToWorld(boardCanvas, e.clientX, e.clientY);
+        if (!wpt) return;
+        let nx = Math.max(0, wpt.wx - state.dragMove.offsetWx);
+        let ny = Math.max(0, wpt.wy - state.dragMove.offsetWy);
+        if (state.snapToGrid) {
+          // Snap cleanly to half-cabinet or full-cabinet increments (shift key allows half-cabinet stagger!)
+          const stepX = e.shiftKey ? Math.max(8, Math.round(wpt.cabW / 2)) : wpt.cabW;
+          const stepY = e.shiftKey ? Math.max(8, Math.round(wpt.cabH / 2)) : wpt.cabH;
+          nx = Math.round(nx / stepX) * stepX;
+          ny = Math.round(ny / stepY) * stepY;
+        } else {
+          nx = Math.round(nx / 8) * 8;
+          ny = Math.round(ny / 8) * 8;
+        }
+        if (nx !== state.dragMove.previewX || ny !== state.dragMove.previewY) {
+          state.dragMove.previewX = nx;
+          state.dragMove.previewY = ny;
+          state.dragMove.moved = true;
+          renderBoardCanvas();
+        }
+        return;
+      }
+
+      if (state.dragWire) {
+        const cpt = BoardCanvas.clientToCanvas(boardCanvas, e.clientX, e.clientY);
+        state.dragWire.cursorX = cpt.x;
+        state.dragWire.cursorY = cpt.y;
+        const hovered = BoardCanvas.hitTest(boardCanvas, e.clientX, e.clientY);
+        if (hovered && !state.dragWire.visitedCabs.has(hovered)) {
+          const port = state.dragWire.port;
+          const nextIdx = state.dragWire.visitedCabs.size + 1;
+          hovered.port = port;
+          hovered.cardIndex = nextIdx;
+          recalculateTopologyFromCabinets(proc);
+          state.dragWire.visitedCabs.add(hovered);
+          state.dragWire.lastCab = hovered;
+          state.selectedCabId = hovered.id;
+          renderCabinetInspector();
+        }
+        renderBoardCanvas();
+      }
+    });
+
+    window.addEventListener("mouseup", () => {
+      const proc = currentProc();
+      if (state.dragMove && proc) {
+        const dm = state.dragMove;
+        state.dragMove = null;
+        const cab = proc.cabinets.find((c) => c.id === dm.cabId);
+        if (cab && dm.moved) {
+          cab.x = dm.previewX;
+          cab.y = dm.previewY;
+          recalculateTopologyFromCabinets(proc);
+          renderFleet();
+          renderWorkbench();
+        } else {
+          if (state.undoStack.length) state.undoStack.pop();
+          syncDragToolbarUI(proc);
+          renderBoardCanvas();
+        }
+      }
+
+      if (state.dragWire && proc) {
+        const wiredCount = state.dragWire.visitedCabs.size;
+        const wiredPort = state.dragWire.port;
+        state.dragWire = null;
+        renderFleet();
+        renderWorkbench();
+        toolkit.app.toast(
+          `Wired ${wiredCount} cabinet(s) on Ethernet Port ${wiredPort} — click 'Send to Hardware' when ready.`,
+          "success",
+          2800
+        );
       }
     });
 
     btnApplyLayout.addEventListener("click", () => {
       const proc = currentProc();
       if (!proc) return;
+      pushLayoutUndoSnapshot(proc);
       const cols = Math.max(1, Math.min(32, Number(inpLayCols.value) || 8));
       const rows = Math.max(1, Math.min(16, Number(inpLayRows.value) || 4));
       const cabW = Math.max(32, Math.min(1024, Number(inpCabW.value) || 256));
@@ -1085,6 +1471,14 @@
       proc.layout = rebuilt.layout;
       proc.cabinets = rebuilt.cabinets;
       proc.outputs = rebuilt.outputs;
+      if (proc.protocol === "hseries" && Array.isArray(proc.screens)) {
+        const scr = proc.screens.find((s) => s.id === proc.activeScreenId);
+        if (scr) {
+          scr.layout = proc.layout;
+          scr.cabinets = proc.cabinets;
+          scr.outputs = proc.outputs;
+        }
+      }
       proc.dirty = true;
       state.selectedCabId = proc.cabinets[0]?.id || null;
       renderFleet();
