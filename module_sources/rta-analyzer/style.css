@@ -87,8 +87,9 @@ body {
 .col-weight { grid-column: span 2; }
 .col-speed { grid-column: span 2; }
 .col-sens { grid-column: span 2; }
+.col-site { grid-column: span 3; }
 .col-actions {
-  grid-column: span 6;
+  grid-column: span 3;
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -98,7 +99,7 @@ body {
 
 @media (max-width: 980px) {
   .col-device, .col-venue, .col-res,
-  .col-weight, .col-speed, .col-sens, .col-actions {
+  .col-weight, .col-speed, .col-sens, .col-site, .col-actions {
     grid-column: span 6;
   }
   .col-actions { justify-content: flex-start; }

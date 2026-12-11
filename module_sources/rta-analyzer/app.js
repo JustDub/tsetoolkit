@@ -59,6 +59,7 @@
   const elWeighting = document.getElementById("selWeighting");
   const elSpeed = document.getElementById("selSpeed");
   const elSensitivity = document.getElementById("selSensitivity");
+  const elSiteName = document.getElementById("inpSiteName");
 
   const btnRefreshDevices = document.getElementById("btnRefreshDevices");
   const btnStart = document.getElementById("btnStart");
@@ -810,46 +811,62 @@
     document.getElementById("spectroWrap").classList.toggle("visible", state.showSpectro);
   }
 
-  // --- Export Acoustic EQ Report ---
+  // --- Export Branded 1920x1080 Full-HD JPG Report ---
 
   async function exportEqReport() {
     const venue = Venues.getVenue(state.venueId);
-    const activeIssues = state.lastAnalysis ? state.lastAnalysis.allIssues : [];
-    const history = state.analyzer.ringHistory;
-
-    const lines = [
-      "FORMETCO TSE TOOLKIT — VENUE RTA & EQ DIAGNOSTIC REPORT",
-      "=======================================================",
-      `Generated  : ${new Date().toLocaleString()}`,
-      `Venue      : ${venue.name}`,
-      `Weighting  : ${state.weighting}-Weight | Resolution: 1/${state.resolution} Octave | Sample Rate: ${state.sampleRate} Hz`,
-      `Clarity    : ${state.lastAnalysis?.clarityScore ?? "N/A"}/100 (${state.lastAnalysis?.clarityLabel ?? "N/A"})`,
-      "",
-      "ACTIVE PROBLEM FREQUENCIES:",
-      ...(activeIssues.length
-        ? activeIssues.map((it) => `  - [${it.badge}] ${it.title}\n    ${it.description}\n    EQ Fix: ${it.fix}`)
-        : ["  - None detected at export time."]),
-      "",
-      "CAUGHT FEEDBACK RING LOG:",
-      ...(history.length
-        ? history.map(
-            (r) =>
-              `  - [${r.timestamp}] ${Venues.formatHz(r.hz)} (${r.note}) | Nearest GEQ: ${Venues.formatHz(r.isoBand)} | +${r.prominence.toFixed(1)} dB\n    ${r.fix}`
-          )
-        : ["  - No feedback rings logged."]),
-      "",
-    ];
+    const siteName = (elSiteName?.value || "").trim();
+    const selectedOpt = elDevice.options[elDevice.selectedIndex];
+    const deviceLabel = state.simulating
+      ? "Simulated Venue Feed"
+      : selectedOpt?.textContent || "Measurement Microphone";
+    const now = new Date();
+    const dateStamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const safeSite = siteName ? siteName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : state.venueId;
 
     try {
       const res = await toolkit.files.saveFileDialog({
-        defaultName: `rta-report-${state.venueId}.txt`,
-        filters: ["Text Report (*.txt)", "All files (*.*)"],
+        defaultName: `formetco-rta-${safeSite}-${dateStamp}.jpg`,
+        filters: ["JPEG Image (*.jpg;*.jpeg)", "All files (*.*)"],
       });
       if (res.canceled || !res.path) return;
-      await toolkit.files.writeText(res.path, lines.join("\n"));
-      toolkit.app.toast(`Saved RTA report to ${res.path}`, "success");
+
+      const outPath = res.path.toLowerCase().endsWith(".jpg") || res.path.toLowerCase().endsWith(".jpeg")
+        ? res.path
+        : `${res.path}.jpg`;
+
+      const snapshot = {
+        siteName,
+        venue,
+        deviceLabel,
+        timestamp: now.toLocaleString(),
+        modeLabel: state.runningMic
+          ? state.frozen ? "LIVE MIC (FROZEN)" : "LIVE MEASUREMENT"
+          : state.simulating
+          ? "SIMULATED VENUE"
+          : "SNAPSHOT",
+        resolution: state.resolution,
+        weighting: state.weighting,
+        fftSize: FFT_SIZE,
+        sampleRate: state.sampleRate,
+        bands: state.bands,
+        smoothedBands: Float32Array.from(state.smoothedBands),
+        peakBands: Float32Array.from(state.peakBands),
+        rawFftDb: Float32Array.from(state.rawFftDb),
+        rmsDb: state.rmsDb,
+        peakDb: state.peakDb,
+        showFft: state.showFft,
+        showTarget: state.showTarget,
+        showPeak: state.showPeak,
+        analysis: state.lastAnalysis,
+        ringHistory: [...state.analyzer.ringHistory],
+      };
+
+      const jpgBase64 = await window.RtaReportExporter.renderJpegBase64(snapshot);
+      await toolkit.files.writeBase64(outPath, jpgBase64);
+      toolkit.app.toast(`Exported 1920x1080 JPG report to ${outPath}`, "success");
     } catch (e) {
-      toolkit.app.toast(`Export failed: ${e.message}`, "error");
+      toolkit.app.toast(`Export failed: ${e.message}`, "error", 5000);
     }
   }
 

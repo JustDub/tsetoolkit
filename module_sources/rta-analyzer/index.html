@@ -62,6 +62,11 @@
           </select>
         </div>
 
+        <div class="field col-site">
+          <label for="inpSiteName">Site / Venue Name (for JPG Report)</label>
+          <input id="inpSiteName" type="text" class="select" placeholder="e.g. Mercer Stadium — Press Box" />
+        </div>
+
         <div class="col-actions">
           <button id="btnSimulate" class="btn" title="Simulate stadium audio with feedback rings and room resonances">Simulate Venue</button>
           <button id="btnStart" class="btn btn-primary">Start Mic RTA</button>
@@ -149,7 +154,7 @@
             <span>Problem Frequencies &amp; EQ Recommendations</span>
             <span class="count-pill" id="activeIssuesCount">0</span>
           </h3>
-          <button id="btnExportReport" class="btn btn-sm">Export EQ Report</button>
+          <button id="btnExportReport" class="btn btn-primary btn-sm">Export JPG Report (1920×1080)</button>
         </div>
         <div class="card-body" id="activeIssuesList">
           <div class="venue-box" id="venueAdviceBox"></div>
@@ -177,6 +182,7 @@
 
   <script src="venues.js"></script>
   <script src="dsp.js"></script>
+  <script src="report_exporter.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
