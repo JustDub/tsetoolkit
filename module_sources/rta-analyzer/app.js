@@ -895,6 +895,7 @@
         : `${res.path}.jpg`;
 
       const snapshot = {
+        moduleVersion: window.toolkit?.manifest?.version || "1.2.5",
         siteName,
         schoolLogoDataUrl: state.schoolLogoDataUrl,
         venue,

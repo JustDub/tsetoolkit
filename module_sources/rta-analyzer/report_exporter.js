@@ -400,7 +400,8 @@ window.RtaReportExporter = (function () {
     ctx.font = "600 26px 'Segoe UI', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("Formetco TSE Toolkit  •  Venue RTA Analyzer Diagnostic Summary", M, H - 52);
+    const verLabel = snapshot.moduleVersion ? ` v${snapshot.moduleVersion}` : "";
+    ctx.fillText(`Formetco TSE Toolkit  •  Venue RTA Analyzer${verLabel}  •  Diagnostic Summary`, M, H - 52);
 
     ctx.textAlign = "right";
     ctx.font = "600 24px Consolas, monospace";
