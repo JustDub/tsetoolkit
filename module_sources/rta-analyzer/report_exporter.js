@@ -1,40 +1,39 @@
 /**
- * Formetco TSE — Branded 1920x1080 Full-HD JPEG Report Renderer for Venue RTA Analyzer.
- * Renders vector-sharp typography, Formetco shield branding, live KPI cards, full-resolution
- * RTA spectrum graph, problem frequency cards, and caught feedback ring log directly to a
- * 1920x1080 canvas and returns JPEG base64 data.
+ * Formetco TSE — Branded 4K UHD (3840x2160) Acoustic Diagnostic Report JPG Renderer.
+ * Formats the structured text-report data (Metadata, Venue Profile, Clarity, Active Problem
+ * Frequencies, and Caught Feedback Ring Log) into a clean, print-ready Formetco-branded 4K JPEG
+ * featuring both the official Formetco logo and an optional School / Venue logo.
  */
 window.RtaReportExporter = (function () {
   "use strict";
 
   const Venues = window.RtaVenues;
-  const Dsp = window.RtaDsp;
 
-  const W = 1920;
-  const H = 1080;
-  const MIN_HZ = 20;
-  const MAX_HZ = 20000;
-  const MIN_DB = -90;
-  const MAX_DB = 0;
+  const W = 3840;
+  const H = 2160;
+  const M = 110; // Outer margin
 
-  let cachedLogoImg = null;
+  let cachedFormetcoLogo = null;
 
-  function loadLogoImage() {
-    if (cachedLogoImg && cachedLogoImg.complete && cachedLogoImg.naturalWidth > 0) {
-      return Promise.resolve(cachedLogoImg);
-    }
+  function loadImageFromSrc(src) {
+    if (!src) return Promise.resolve(null);
     return new Promise((resolve) => {
       const img = new Image();
-      img.onload = () => {
-        cachedLogoImg = img;
-        resolve(img);
-      };
+      img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
-      img.src = "logo.png";
+      img.src = src;
     });
   }
 
-  function fillRoundRect(ctx, x, y, w, h, r, fill, stroke, lineWidth = 1) {
+  async function loadFormetcoLogo() {
+    if (cachedFormetcoLogo && cachedFormetcoLogo.complete && cachedFormetcoLogo.naturalWidth > 0) {
+      return cachedFormetcoLogo;
+    }
+    cachedFormetcoLogo = await loadImageFromSrc("logo.png");
+    return cachedFormetcoLogo;
+  }
+
+  function fillRoundRect(ctx, x, y, w, h, r, fill, stroke, lineWidth = 2) {
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, r);
     if (fill) {
@@ -48,267 +47,42 @@ window.RtaReportExporter = (function () {
     }
   }
 
-  function truncateText(ctx, text, maxW) {
-    const str = String(text ?? "");
-    if (ctx.measureText(str).width <= maxW) return str;
-    let lo = 0;
-    let hi = str.length;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (ctx.measureText(str.slice(0, mid) + "...").width <= maxW) lo = mid;
-      else hi = mid - 1;
-    }
-    return str.slice(0, Math.max(0, lo)) + "...";
-  }
+  function wrapLines(ctx, text, maxWidth, maxLines = 3) {
+    const words = String(text ?? "").split(/\s+/).filter(Boolean);
+    if (!words.length) return [""];
+    const lines = [];
+    let current = words[0];
 
-  function drawRtaGraph(ctx, box, snapshot) {
-    const { x, y, w, h } = box;
-    fillRoundRect(ctx, x, y, w, h, 14, "#090a0d", "#3a404e", 1.5);
-
-    // Header strip inside RTA card
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, 46, [14, 14, 0, 0]);
-    ctx.fillStyle = "#0e1015";
-    ctx.fill();
-    ctx.restore();
-
-    ctx.strokeStyle = "#282c36";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x, y + 46);
-    ctx.lineTo(x + w, y + 46);
-    ctx.stroke();
-
-    // Tag pill
-    fillRoundRect(ctx, x + 16, y + 11, 178, 24, 5, "#b1000f");
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "800 12px 'Segoe UI', sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("FORMETCO VENUE RTA", x + 16 + 89, y + 23);
-
-    // Mode & FFT specs
-    ctx.fillStyle = "#9aa2b1";
-    ctx.font = "600 13px Consolas, monospace";
-    ctx.textAlign = "left";
-    ctx.fillText(
-      `1/${snapshot.resolution} Octave  •  ${snapshot.weighting}-Weight  •  FFT ${snapshot.fftSize} pts (${(snapshot.sampleRate / snapshot.fftSize).toFixed(1)} Hz/bin)  •  ${(snapshot.sampleRate / 1000).toFixed(1)} kHz`,
-      x + 210,
-      y + 23
-    );
-
-    // Legend on right side of header
-    const legendItems = [
-      ["#22e564", "Clean"],
-      ["#ffb000", "Peak Hold"],
-      ["#ff3131", "Feedback / Problem"],
-      ["#38bdf8", "Venue Target"],
-    ];
-    let lx = x + w - 20;
-    ctx.font = "600 12px 'Segoe UI', sans-serif";
-    ctx.textAlign = "right";
-    for (let i = legendItems.length - 1; i >= 0; i--) {
-      const [color, label] = legendItems[i];
-      ctx.fillStyle = "#cbd5e1";
-      ctx.fillText(label, lx, y + 23);
-      const tw = ctx.measureText(label).width;
-      fillRoundRect(ctx, lx - tw - 18, y + 18, 11, 11, 3, color);
-      lx -= tw + 34;
-    }
-
-    // Plot area coordinates
-    const pad = { left: 66, right: 24, top: 68, bottom: 40 };
-    const plotX = x + pad.left;
-    const plotY = y + pad.top;
-    const plotW = w - pad.left - pad.right;
-    const plotH = h - pad.top - pad.bottom;
-
-    ctx.fillStyle = "#06070a";
-    ctx.fillRect(plotX, plotY, plotW, plotH);
-
-    const hzToX = (hz) => {
-      const t =
-        (Math.log10(Math.max(MIN_HZ, Math.min(MAX_HZ, hz))) - Math.log10(MIN_HZ)) /
-        (Math.log10(MAX_HZ) - Math.log10(MIN_HZ));
-      return plotX + t * plotW;
-    };
-    const dbToY = (db) => {
-      const clamped = Math.max(MIN_DB, Math.min(MAX_DB, db));
-      return plotY + ((MAX_DB - clamped) / (MAX_DB - MIN_DB)) * plotH;
-    };
-
-    // Vocal intelligibility highlight zone (1 kHz – 4 kHz)
-    const vStart = hzToX(1000);
-    const vEnd = hzToX(4000);
-    ctx.fillStyle = "rgba(56, 189, 248, 0.05)";
-    ctx.fillRect(vStart, plotY, vEnd - vStart, plotH);
-    ctx.fillStyle = "rgba(56, 189, 248, 0.45)";
-    ctx.font = "700 11px 'Segoe UI', sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "top";
-    ctx.fillText("VOCAL INTELLIGIBILITY (1–4 kHz)", (vStart + vEnd) / 2, plotY + 6);
-
-    // Horizontal dB grid
-    ctx.font = "600 12px Consolas, monospace";
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
-    for (let db = MAX_DB; db >= MIN_DB; db -= 10) {
-      const gy = dbToY(db);
-      ctx.strokeStyle = db === -30 || db === -60 ? "rgba(255,255,255,0.13)" : "rgba(255,255,255,0.06)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(plotX, gy);
-      ctx.lineTo(plotX + plotW, gy);
-      ctx.stroke();
-
-      ctx.fillStyle = "#828b9b";
-      ctx.fillText(`${db} dB`, plotX - 10, gy);
-    }
-
-    // Vertical Frequency grid
-    const freqTicks = [
-      [20, "20 Hz"], [31.5, "31.5"], [63, "63"], [125, "125"], [250, "250"], [500, "500"],
-      [1000, "1 kHz"], [2000, "2 kHz"], [4000, "4 kHz"], [8000, "8 kHz"], [16000, "16 kHz"], [20000, "20 kHz"],
-    ];
-    ctx.textAlign = "center";
-    ctx.textBaseline = "top";
-    for (const [hz, label] of freqTicks) {
-      const gx = hzToX(hz);
-      ctx.strokeStyle = hz === 1000 ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.07)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(gx, plotY);
-      ctx.lineTo(gx, plotY + plotH);
-      ctx.stroke();
-
-      ctx.fillStyle = "#9aa2b1";
-      ctx.fillText(label, gx, plotY + plotH + 9);
-    }
-
-    const activeRings = snapshot.analysis?.activeRings || [];
-    const broadband = snapshot.analysis?.broadbandIssues || [];
-
-    // RTA Bars
-    const bands = snapshot.bands || [];
-    const nBands = bands.length;
-    for (let i = 0; i < nBands; i++) {
-      const b = bands[i];
-      const x1 = hzToX(b.low);
-      const x2 = hzToX(b.high);
-      const gap = nBands > 65 ? 1 : 2.5;
-      const barW = Math.max(2, x2 - x1 - gap);
-      const valDb = snapshot.smoothedBands[i] ?? MIN_DB;
-      const yTop = dbToY(valDb);
-      const barH = Math.max(0, plotY + plotH - yTop);
-
-      const isFeedbackBand = activeRings.some((r) => b.fc >= r.hz * 0.88 && b.fc <= r.hz * 1.12);
-      const isProblemBand = broadband.some((p) => {
-        if (p.id === "zone-rumble") return b.fc <= 65;
-        if (p.id === "zone-mud") return b.fc >= 120 && b.fc <= 325;
-        if (p.id === "zone-boxy") return b.fc >= 390 && b.fc <= 820;
-        if (p.id === "zone-harsh") return b.fc >= 1200 && b.fc <= 3250;
-        if (p.id === "zone-sibilance") return b.fc >= 3900 && b.fc <= 8200;
-        return false;
-      });
-
-      if (isFeedbackBand) {
-        ctx.fillStyle = "#ff3131";
-      } else if (isProblemBand) {
-        const g = ctx.createLinearGradient(0, yTop, 0, plotY + plotH);
-        g.addColorStop(0, "#ff4d5a");
-        g.addColorStop(1, "rgba(177, 0, 15, 0.45)");
-        ctx.fillStyle = g;
+    for (let i = 1; i < words.length; i++) {
+      const test = `${current} ${words[i]}`;
+      if (ctx.measureText(test).width <= maxWidth) {
+        current = test;
       } else {
-        const g = ctx.createLinearGradient(0, plotY, 0, plotY + plotH);
-        g.addColorStop(0, "#ff3131");
-        g.addColorStop(0.28, "#ffb000");
-        g.addColorStop(0.55, "#22e564");
-        g.addColorStop(1, "rgba(34, 229, 100, 0.28)");
-        ctx.fillStyle = g;
-      }
-
-      ctx.fillRect(x1 + gap * 0.5, yTop, barW, barH);
-
-      if (snapshot.showPeak && snapshot.peakBands[i] > MIN_DB + 1) {
-        const py = dbToY(snapshot.peakBands[i]);
-        ctx.fillStyle = isFeedbackBand ? "#ff7b7b" : "#ffb000";
-        ctx.fillRect(x1 + gap * 0.5, py - 2, barW, 3);
-      }
-    }
-
-    // Venue Target Curve Overlay
-    if (snapshot.showTarget) {
-      const refDb = snapshot.analysis && snapshot.analysis.midRefDb > -75 ? snapshot.analysis.midRefDb : -38;
-      ctx.save();
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([8, 6]);
-      ctx.beginPath();
-      const steps = 120;
-      for (let i = 0; i <= steps; i++) {
-        const hz = Math.pow(10, Math.log10(MIN_HZ) + (i / steps) * (Math.log10(MAX_HZ) - Math.log10(MIN_HZ)));
-        const targetDb = refDb + Venues.interpolateTargetDb(snapshot.venue, hz);
-        const tx = hzToX(hz);
-        const ty = dbToY(targetDb);
-        if (i === 0) ctx.moveTo(tx, ty);
-        else ctx.lineTo(tx, ty);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // High-Resolution FFT Trace Overlay
-    if (snapshot.showFft && snapshot.rawFftDb && snapshot.rawFftDb.length > 0) {
-      const binHz = snapshot.sampleRate / snapshot.fftSize;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.68)";
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      let started = false;
-      for (let k = 1; k < snapshot.rawFftDb.length; k++) {
-        const f = k * binHz;
-        if (f < MIN_HZ || f > MAX_HZ) continue;
-        const db = snapshot.rawFftDb[k] + Dsp.weightingDb(f, snapshot.weighting);
-        const fx = hzToX(f);
-        const fy = dbToY(db);
-        if (!started) {
-          ctx.moveTo(fx, fy);
-          started = true;
-        } else {
-          ctx.lineTo(fx, fy);
+        lines.push(current);
+        current = words[i];
+        if (lines.length === maxLines - 1) {
+          // Append remaining words and ellipsize if needed
+          const rest = [current, ...words.slice(i + 1)].join(" ");
+          let clipped = rest;
+          while (clipped.length > 3 && ctx.measureText(clipped + "...").width > maxWidth) {
+            clipped = clipped.slice(0, -1);
+          }
+          lines.push(clipped === rest ? rest : clipped.trimEnd() + "...");
+          return lines;
         }
       }
-      ctx.stroke();
     }
+    lines.push(current);
+    return lines;
+  }
 
-    // Feedback Callout Markers on Graph
-    activeRings.slice(0, 4).forEach((ring, idx) => {
-      const rx = hzToX(ring.hz);
-      const ry = Math.max(plotY + 26, dbToY(ring.db));
-
-      ctx.strokeStyle = "rgba(255, 49, 49, 0.78)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(rx, plotY);
-      ctx.lineTo(rx, plotY + plotH);
-      ctx.stroke();
-
-      const label = `FEEDBACK  ${Venues.formatHz(ring.hz)}  (+${ring.prominence.toFixed(0)} dB)`;
-      ctx.font = "800 13px Consolas, monospace";
-      const tw = ctx.measureText(label).width + 20;
-      const bx = Math.max(plotX + 6, Math.min(plotX + plotW - tw - 6, rx - tw / 2));
-      const by = Math.max(plotY + 26, ry - 32 - idx * 4);
-
-      fillRoundRect(ctx, bx, by, tw, 26, 6, "#b1000f", "#ff7b7b", 1.5);
-      ctx.fillStyle = "#ffffff";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(label, bx + tw / 2, by + 13);
-    });
-
-    ctx.strokeStyle = "#2b303c";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(plotX, plotY, plotW, plotH);
+  function drawContainedImage(ctx, img, boxX, boxY, boxW, boxH) {
+    const scale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight);
+    const dw = img.naturalWidth * scale;
+    const dh = img.naturalHeight * scale;
+    const dx = boxX + (boxW - dw) / 2;
+    const dy = boxY + (boxH - dh) / 2;
+    ctx.drawImage(img, dx, dy, dw, dh);
   }
 
   async function renderJpegBase64(snapshot) {
@@ -317,323 +91,334 @@ window.RtaReportExporter = (function () {
     canvas.height = H;
     const ctx = canvas.getContext("2d");
 
-    // 1. Background (Formetco Obsidian)
+    const [formetcoLogo, schoolLogo] = await Promise.all([
+      loadFormetcoLogo(),
+      loadImageFromSrc(snapshot.schoolLogoDataUrl || ""),
+    ]);
+
+    // 1. Background — Formetco Obsidian
     ctx.fillStyle = "#0c0d10";
     ctx.fillRect(0, 0, W, H);
 
-    // 2. Branded Top Header Bar (Matches Core App Shell!)
+    // 2. Top Branded Header Banner (y: 0..310)
+    const headerH = 310;
     ctx.fillStyle = "#13151a";
-    ctx.fillRect(0, 0, W, 108);
-    // Top & bottom crimson brand accent lines
+    ctx.fillRect(0, 0, W, headerH);
+    // Bold Formetco Crimson top bar & bottom accent divider
     ctx.fillStyle = "#b1000f";
-    ctx.fillRect(0, 0, W, 5);
-    ctx.fillStyle = "rgba(177, 0, 15, 0.65)";
-    ctx.fillRect(0, 106, W, 2);
+    ctx.fillRect(0, 0, W, 14);
+    ctx.fillStyle = "#b1000f";
+    ctx.fillRect(0, headerH - 4, W, 4);
 
-    const logo = await loadLogoImage();
-    let titleStartX = 36;
-    if (logo) {
-      const lh = 64;
-      const lw = Math.round((logo.naturalWidth / logo.naturalHeight) * lh);
-      ctx.drawImage(logo, 34, 23, lw, lh);
-      titleStartX = 34 + lw + 20;
+    // Left: Official Formetco Shield Logo
+    let titleX = M;
+    if (formetcoLogo) {
+      drawContainedImage(ctx, formetcoLogo, M, 54, 185, 200);
+      titleX = M + 225;
     }
 
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "800 30px 'Segoe UI', sans-serif";
+    // Right: Optional School / Venue Logo Card (or Date/Mode Pill if no logo provided)
+    const rightLogoBoxW = schoolLogo ? 360 : 0;
+    const rightBlockW = schoolLogo ? 400 : 0;
+    if (schoolLogo) {
+      const lx = W - M - rightLogoBoxW;
+      const ly = 44;
+      const lh = 222;
+      fillRoundRect(ctx, lx, ly, rightLogoBoxW, lh, 18, "#0c0d10", "#3a404e", 2.5);
+      drawContainedImage(ctx, schoolLogo, lx + 22, ly + 22, rightLogoBoxW - 44, lh - 44);
+    }
+
+    // Center-Left Titles
+    const titleMaxW = W - titleX - M - rightBlockW - 40;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillText("FORMETCO TSE TOOLKIT", titleStartX, 21);
 
     ctx.fillStyle = "#d41424";
-    ctx.font = "800 14px 'Segoe UI', sans-serif";
-    const sitePrefix = snapshot.siteName ? `${snapshot.siteName.toUpperCase()}  •  ` : "";
-    ctx.fillText(`${sitePrefix}VENUE RTA & ACOUSTIC DIAGNOSTIC REPORT`, titleStartX, 58);
+    ctx.font = "800 32px 'Segoe UI', sans-serif";
+    ctx.fillText("FORMETCO TECHNICAL SUPPORT ENGINEERING", titleX, 58);
 
-    ctx.fillStyle = "#9aa2b1";
-    ctx.font = "600 13px 'Segoe UI', sans-serif";
-    ctx.fillText(
-      `Venue Profile: ${snapshot.venue.name}   |   Input: ${snapshot.deviceLabel || "Measurement Microphone"}`,
-      titleStartX,
-      80
-    );
-
-    // Right-side Metadata Block in Header
-    ctx.textAlign = "right";
     ctx.fillStyle = "#ffffff";
-    ctx.font = "700 18px Consolas, monospace";
-    ctx.fillText(snapshot.timestamp, W - 36, 26);
+    ctx.font = "800 72px 'Segoe UI', sans-serif";
+    const mainHeadline = snapshot.siteName
+      ? snapshot.siteName
+      : "VENUE RTA & EQ DIAGNOSTIC REPORT";
+    ctx.fillText(wrapLines(ctx, mainHeadline, titleMaxW, 1)[0], titleX, 108);
 
-    const modeBadge = snapshot.modeLabel || "LIVE MEASUREMENT";
-    const badgeW = ctx.measureText(modeBadge).width + 26;
-    fillRoundRect(ctx, W - 36 - badgeW, 56, badgeW, 28, 6, "rgba(177, 0, 15, 0.22)", "#d41424", 1.2);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "800 12px 'Segoe UI', sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(modeBadge, W - 36 - badgeW / 2, 70);
+    ctx.fillStyle = "#a1a8b3";
+    ctx.font = "600 34px 'Segoe UI', sans-serif";
+    const subHeadline = snapshot.siteName
+      ? `Venue RTA & EQ Diagnostic Report  •  ${snapshot.venue.name}`
+      : snapshot.venue.name;
+    ctx.fillText(wrapLines(ctx, subHeadline, titleMaxW, 1)[0], titleX, 206);
 
-    // 3. Four KPI Meter Cards Row (y: 126..218)
+    // 3. Measurement Metadata Summary Strip (y: 355..565)
+    const metaY = 355;
+    const metaH = 205;
+    fillRoundRect(ctx, M, metaY, W - M * 2, metaH, 20, "#13151a", "#282c36", 2.5);
+    fillRoundRect(ctx, M, metaY, 12, metaH, [20, 0, 0, 20], "#b1000f");
+
     const a = snapshot.analysis;
-    const ringCount = a ? a.activeRings.length : 0;
-    const meters = [
-      {
-        label: "INPUT LEVEL (RMS)",
-        value: snapshot.rmsDb > -95 ? `${snapshot.rmsDb.toFixed(1)} dBFS` : "-∞ dBFS",
-        sub: `Peak: ${snapshot.peakDb > -95 ? `${snapshot.peakDb.toFixed(1)} dBFS` : "-∞ dBFS"}`,
-        alert: false,
-      },
-      {
-        label: "DOMINANT PEAK",
-        value: a && a.dominantHz ? Venues.formatHz(a.dominantHz) : "—",
-        sub:
-          a && a.dominantHz
-            ? `ISO GEQ: ${Venues.formatHz(Venues.nearestIsoBand(a.dominantHz))} (${Venues.hzToNote(a.dominantHz)})`
-            : "ISO Band: —",
-        alert: false,
-      },
-      {
-        label: "ACTIVE FEEDBACK RINGS",
-        value: String(ringCount),
-        sub: ringCount > 0 ? `Primary Ring: ${Venues.formatHz(a.activeRings[0].hz)}` : "No active ringing detected",
-        alert: ringCount > 0,
-      },
-      {
-        label: "PA VOCAL CLARITY",
-        value: a && a.clarityScore !== null ? `${a.clarityScore}/100` : "—",
-        sub: a && a.clarityScore !== null ? a.clarityLabel : "1–4 kHz vs Low-Mid",
-        alert: a && a.clarityScore !== null && a.clarityScore < 50,
-      },
+    const clarityVal = a && a.clarityScore !== null ? `${a.clarityScore}/100 (${a.clarityLabel})` : "N/A";
+    const domPeakVal =
+      a && a.dominantHz
+        ? `${Venues.formatHz(a.dominantHz)} (${Venues.hzToNote(a.dominantHz)}) • GEQ ${Venues.formatHz(Venues.nearestIsoBand(a.dominantHz))}`
+        : "N/A";
+
+    const metaCells = [
+      ["GENERATED", snapshot.timestamp],
+      ["AUDIO INPUT DEVICE", snapshot.deviceLabel || "Measurement Microphone"],
+      ["MEASUREMENT SPECS", `${snapshot.weighting}-Weight  •  1/${snapshot.resolution} Oct  •  ${(snapshot.sampleRate / 1000).toFixed(1)} kHz  •  FFT ${snapshot.fftSize}`],
+      ["INPUT LEVEL (RMS / PEAK)", `${snapshot.rmsDb > -95 ? snapshot.rmsDb.toFixed(1) : "-∞"} / ${snapshot.peakDb > -95 ? snapshot.peakDb.toFixed(1) : "-∞"} dBFS`],
+      ["DOMINANT PEAK", domPeakVal],
+      ["PA VOCAL CLARITY", clarityVal],
     ];
 
-    const mGap = 18;
-    const mW = (W - 72 - mGap * 3) / 4;
-    meters.forEach((m, idx) => {
-      const mx = 36 + idx * (mW + mGap);
-      const my = 126;
-      const mh = 92;
-      fillRoundRect(
-        ctx,
-        mx,
-        my,
-        mW,
-        mh,
-        10,
-        m.alert ? "rgba(177, 0, 15, 0.16)" : "#13151a",
-        m.alert ? "#d41424" : "#282c36",
-        1.5
-      );
+    const colW = (W - M * 2 - 80) / 3;
+    metaCells.forEach(([k, v], idx) => {
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const cx = M + 44 + col * colW;
+      const cy = metaY + 26 + row * 86;
+
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
-      ctx.fillStyle = "#9aa2b1";
-      ctx.font = "700 12px 'Segoe UI', sans-serif";
-      ctx.fillText(m.label, mx + 18, my + 13);
+      ctx.fillStyle = "#8a93a4";
+      ctx.font = "700 22px 'Segoe UI', sans-serif";
+      ctx.fillText(k, cx, cy);
 
-      ctx.fillStyle = m.alert ? "#ff6b6b" : "#ffffff";
-      ctx.font = "800 30px Consolas, monospace";
-      ctx.fillText(m.value, mx + 18, my + 33);
-
-      ctx.fillStyle = "#9aa2b1";
-      ctx.font = "600 12.5px Consolas, monospace";
-      ctx.fillText(truncateText(ctx, m.sub, mW - 34), mx + 18, my + 68);
+      ctx.fillStyle = idx === 5 && a && a.clarityScore !== null && a.clarityScore < 55 ? "#ff6b6b" : "#ffffff";
+      ctx.font = "700 28px Consolas, monospace";
+      ctx.fillText(wrapLines(ctx, v, colW - 36, 1)[0], cx, cy + 32);
     });
 
-    // 4. Main Full-Width RTA Graph (y: 234..696)
-    drawRtaGraph(ctx, { x: 36, y: 234, w: W - 72, h: 462 }, snapshot);
+    // 4. Venue Acoustic Guidance Banner (y: 594..704)
+    const guideY = 594;
+    const guideH = 112;
+    fillRoundRect(ctx, M, guideY, W - M * 2, guideH, 16, "rgba(177, 0, 15, 0.12)", "rgba(177, 0, 15, 0.42)", 2);
+    ctx.fillStyle = "#ff8a93";
+    ctx.font = "800 23px 'Segoe UI', sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText("VENUE ACOUSTIC GUIDANCE", M + 32, guideY + 18);
 
-    // 5. Bottom Two Diagnostic Panels (y: 714..1030)
-    const botY = 714;
-    const botH = 316;
-    const leftW = 1040;
-    const rightW = W - 72 - leftW - 18;
-    const rightX = 36 + leftW + 18;
+    ctx.fillStyle = "#f1f5f9";
+    ctx.font = "500 25px 'Segoe UI', sans-serif";
+    const guideLines = wrapLines(ctx, snapshot.venue.advice, W - M * 2 - 64, 2);
+    guideLines.forEach((ln, i) => ctx.fillText(ln, M + 32, guideY + 50 + i * 30));
 
-    // --- Left Panel: Problem Frequencies & EQ Recommendations ---
-    fillRoundRect(ctx, 36, botY, leftW, botH, 12, "#13151a", "#282c36", 1.5);
+    // 5. Main Two-Column Report Body (y: 740..2010)
+    const bodyY = 740;
+    const bodyH = 1270;
+    const colGap = 44;
+    const leftW = Math.floor((W - M * 2 - colGap) * 0.54);
+    const rightW = W - M * 2 - colGap - leftW;
+    const rightX = M + leftW + colGap;
+
+    // --- LEFT SECTION: ACTIVE PROBLEM FREQUENCIES & EQ RECOMMENDATIONS ---
+    fillRoundRect(ctx, M, bodyY, leftW, bodyH, 22, "#13151a", "#282c36", 2.5);
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(36, botY, leftW, 44, [12, 12, 0, 0]);
+    ctx.roundRect(M, bodyY, leftW, 92, [22, 22, 0, 0]);
     ctx.fillStyle = "#0e1015";
     ctx.fill();
     ctx.restore();
+    ctx.fillStyle = "#282c36";
+    ctx.fillRect(M, bodyY + 92, leftW, 2);
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "700 15px 'Segoe UI', sans-serif";
+    ctx.font = "800 34px 'Segoe UI', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("Problem Frequencies & EQ Recommendations", 54, botY + 22);
+    ctx.fillText("ACTIVE PROBLEM FREQUENCIES & EQ FIXES", M + 36, bodyY + 46);
 
-    const issues = a ? a.allIssues : [];
-    const issueCountStr = `${issues.length} Detected`;
+    const activeIssues = a ? a.allIssues : [];
+    const hasFb = activeIssues.some((it) => it.type === "feedback");
     fillRoundRect(
       ctx,
-      36 + leftW - 118,
-      botY + 10,
-      102,
-      24,
-      12,
-      issues.some((i) => i.type === "feedback") ? "rgba(177,0,15,0.28)" : "#191c22",
-      issues.some((i) => i.type === "feedback") ? "#d41424" : "#282c36"
+      M + leftW - 230,
+      bodyY + 23,
+      196,
+      46,
+      23,
+      hasFb ? "rgba(177,0,15,0.28)" : "#191c22",
+      hasFb ? "#d41424" : "#3a404e",
+      2
     );
-    ctx.fillStyle = issues.some((i) => i.type === "feedback") ? "#ff8a93" : "#9aa2b1";
-    ctx.font = "700 12px Consolas, monospace";
+    ctx.fillStyle = hasFb ? "#ff8a93" : "#cbd5e1";
+    ctx.font = "700 24px Consolas, monospace";
     ctx.textAlign = "center";
-    ctx.fillText(issueCountStr, 36 + leftW - 67, botY + 22);
+    ctx.fillText(`${activeIssues.length} Detected`, M + leftW - 132, bodyY + 46);
 
-    // Venue guidance strip
-    fillRoundRect(ctx, 52, botY + 56, leftW - 32, 34, 7, "rgba(177, 0, 15, 0.1)", "rgba(177, 0, 15, 0.35)");
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "600 12.5px 'Segoe UI', sans-serif";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(truncateText(ctx, `Venue Guidance: ${snapshot.venue.advice}`, leftW - 56), 64, botY + 73);
-
-    if (issues.length === 0) {
+    if (activeIssues.length === 0) {
       ctx.fillStyle = "#22e564";
-      ctx.font = "600 15px 'Segoe UI', sans-serif";
+      ctx.font = "700 34px 'Segoe UI', sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(
-        "Spectrum appears balanced for this venue profile — no active feedback rings or excessive buildup detected.",
-        36 + leftW / 2,
-        botY + 190
-      );
+      ctx.fillText("No Active Problem Frequencies Detected", M + leftW / 2, bodyY + 560);
+      ctx.fillStyle = "#9aa2b1";
+      ctx.font = "500 26px 'Segoe UI', sans-serif";
+      ctx.fillText("Spectrum is balanced against the selected sports venue target.", M + leftW / 2, bodyY + 615);
     } else {
-      // Draw up to 4 issues in a clean 2x2 grid (or stacked if <=2)
-      const shown = issues.slice(0, 4);
-      const cols = shown.length <= 2 ? 1 : 2;
-      const cellW = cols === 1 ? leftW - 32 : (leftW - 44) / 2;
-      const cellH = 96;
+      const maxShown = 5;
+      const shown = activeIssues.slice(0, maxShown);
+      const cardGap = 22;
+      const cardH = Math.min(210, Math.floor((bodyH - 150 - cardGap * (shown.length - 1)) / shown.length));
+
       shown.forEach((it, idx) => {
-        const col = idx % cols;
-        const row = Math.floor(idx / cols);
-        const ix = 52 + col * (cellW + 12);
-        const iy = botY + 102 + row * (cellH + 10);
+        const cy = bodyY + 122 + idx * (cardH + cardGap);
+        const cx = M + 30;
+        const cw = leftW - 60;
         const accent =
           it.type === "feedback" ? "#ff3131" : it.type === "rumble" ? "#38bdf8" : "#ffb000";
 
         fillRoundRect(
           ctx,
-          ix,
-          iy,
-          cellW,
-          cellH,
-          8,
+          cx,
+          cy,
+          cw,
+          cardH,
+          14,
           it.type === "feedback" ? "rgba(177, 0, 15, 0.14)" : "#0c0d10",
           "#282c36",
-          1
+          2
         );
-        // Left severity stripe
-        fillRoundRect(ctx, ix, iy, 5, cellH, [8, 0, 0, 8], accent);
+        fillRoundRect(ctx, cx, cy, 10, cardH, [14, 0, 0, 14], accent);
 
+        // Title + Badge
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillStyle = "#ffffff";
-        ctx.font = "800 14.5px Consolas, monospace";
-        ctx.fillText(truncateText(ctx, it.title, cellW - 140), ix + 14, iy + 11);
+        ctx.font = "800 30px Consolas, monospace";
+        ctx.fillText(wrapLines(ctx, it.title, cw - 300, 1)[0], cx + 28, cy + 20);
 
-        // Severity badge
-        ctx.font = "800 10.5px 'Segoe UI', sans-serif";
-        const bw = ctx.measureText(it.badge).width + 16;
-        fillRoundRect(ctx, ix + cellW - bw - 10, iy + 10, bw, 20, 4, it.type === "feedback" ? "#b1000f" : "#1f2430", accent);
+        ctx.font = "800 20px 'Segoe UI', sans-serif";
+        const bw = ctx.measureText(it.badge).width + 34;
+        fillRoundRect(
+          ctx,
+          cx + cw - bw - 22,
+          cy + 18,
+          bw,
+          38,
+          8,
+          it.type === "feedback" ? "#b1000f" : "#1c202a",
+          accent,
+          2
+        );
         ctx.fillStyle = "#ffffff";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(it.badge, ix + cellW - bw / 2 - 10, iy + 20);
+        ctx.fillText(it.badge, cx + cw - bw / 2 - 22, cy + 37);
 
+        // Description
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillStyle = "#cbd5e1";
-        ctx.font = "500 12px 'Segoe UI', sans-serif";
-        ctx.fillText(truncateText(ctx, it.description, cellW - 24), ix + 14, iy + 38);
+        ctx.font = "500 24px 'Segoe UI', sans-serif";
+        const descLines = wrapLines(ctx, it.description, cw - 52, 2);
+        descLines.forEach((ln, li) => ctx.fillText(ln, cx + 28, cy + 68 + li * 30));
 
+        // EQ Fix line
         ctx.fillStyle = "#22e564";
-        ctx.font = "700 12px Consolas, monospace";
-        ctx.fillText(truncateText(ctx, `EQ Fix: ${it.fix}`, cellW - 24), ix + 14, iy + 64);
+        ctx.font = "700 24px Consolas, monospace";
+        const fixY = cy + (descLines.length > 1 ? 136 : 114);
+        const fixLines = wrapLines(ctx, `EQ Fix: ${it.fix}`, cw - 52, 2);
+        fixLines.forEach((ln, li) => ctx.fillText(ln, cx + 28, fixY + li * 28));
       });
     }
 
-    // --- Right Panel: Caught Feedback Ring Log ---
-    fillRoundRect(ctx, rightX, botY, rightW, botH, 12, "#13151a", "#282c36", 1.5);
+    // --- RIGHT SECTION: CAUGHT FEEDBACK RING LOG ---
+    fillRoundRect(ctx, rightX, bodyY, rightW, bodyH, 22, "#13151a", "#282c36", 2.5);
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(rightX, botY, rightW, 44, [12, 12, 0, 0]);
+    ctx.roundRect(rightX, bodyY, rightW, 92, [22, 22, 0, 0]);
     ctx.fillStyle = "#0e1015";
     ctx.fill();
     ctx.restore();
+    ctx.fillStyle = "#282c36";
+    ctx.fillRect(rightX, bodyY + 92, rightW, 2);
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "700 15px 'Segoe UI', sans-serif";
+    ctx.font = "800 34px 'Segoe UI', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("Caught Feedback Ring Log", rightX + 18, botY + 22);
+    ctx.fillText("CAUGHT FEEDBACK RING LOG", rightX + 36, bodyY + 46);
 
     const ringHistory = snapshot.ringHistory || [];
     fillRoundRect(
       ctx,
-      rightX + rightW - 96,
-      botY + 10,
-      80,
-      24,
-      12,
+      rightX + rightW - 210,
+      bodyY + 23,
+      176,
+      46,
+      23,
       ringHistory.length ? "rgba(177,0,15,0.28)" : "#191c22",
-      ringHistory.length ? "#d41424" : "#282c36"
+      ringHistory.length ? "#d41424" : "#3a404e",
+      2
     );
-    ctx.fillStyle = ringHistory.length ? "#ff8a93" : "#9aa2b1";
-    ctx.font = "700 12px Consolas, monospace";
+    ctx.fillStyle = ringHistory.length ? "#ff8a93" : "#cbd5e1";
+    ctx.font = "700 24px Consolas, monospace";
     ctx.textAlign = "center";
-    ctx.fillText(`${ringHistory.length} Logged`, rightX + rightW - 56, botY + 22);
+    ctx.fillText(`${ringHistory.length} Logged`, rightX + rightW - 122, bodyY + 46);
 
     if (ringHistory.length === 0) {
       ctx.fillStyle = "#9aa2b1";
-      ctx.font = "500 14px 'Segoe UI', sans-serif";
+      ctx.font = "600 32px 'Segoe UI', sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("No narrow-band feedback rings captured.", rightX + rightW / 2, botY + 172);
+      ctx.fillText("No Feedback Rings Logged", rightX + rightW / 2, bodyY + 560);
+      ctx.font = "500 25px 'Segoe UI', sans-serif";
+      ctx.fillText("Any sustained ringing caught during testing appears here.", rightX + rightW / 2, bodyY + 615);
     } else {
-      ringHistory.slice(0, 4).forEach((r, idx) => {
-        const ry = botY + 58 + idx * 62;
-        const rh = 54;
-        fillRoundRect(ctx, rightX + 14, ry, rightW - 28, rh, 8, "rgba(177, 0, 15, 0.13)", "#282c36", 1);
-        fillRoundRect(ctx, rightX + 14, ry, 5, rh, [8, 0, 0, 8], "#ff3131");
+      const shownRings = ringHistory.slice(0, 7);
+      const rGap = 18;
+      const rH = Math.min(152, Math.floor((bodyH - 150 - rGap * (shownRings.length - 1)) / shownRings.length));
+
+      shownRings.forEach((r, idx) => {
+        const ry = bodyY + 122 + idx * (rH + rGap);
+        const rx = rightX + 28;
+        const rw = rightW - 56;
+
+        fillRoundRect(ctx, rx, ry, rw, rH, 14, "rgba(177, 0, 15, 0.13)", "#282c36", 2);
+        fillRoundRect(ctx, rx, ry, 10, rH, [14, 0, 0, 14], "#ff3131");
 
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillStyle = "#ffffff";
-        ctx.font = "800 14px Consolas, monospace";
+        ctx.font = "800 30px Consolas, monospace";
         ctx.fillText(
-          `${Venues.formatHz(r.hz)} (${r.note})  •  GEQ ${Venues.formatHz(r.isoBand)}`,
-          rightX + 28,
-          ry + 9
+          `${Venues.formatHz(r.hz)} (${r.note})   •   GEQ ${Venues.formatHz(r.isoBand)}`,
+          rx + 26,
+          ry + 18
         );
 
         ctx.textAlign = "right";
         ctx.fillStyle = "#ff8a93";
-        ctx.font = "700 12px Consolas, monospace";
-        ctx.fillText(`${r.timestamp}  +${r.prominence.toFixed(1)} dB`, rightX + rightW - 24, ry + 10);
+        ctx.font = "700 23px Consolas, monospace";
+        ctx.fillText(`${r.timestamp}   +${r.prominence.toFixed(1)} dB`, rx + rw - 24, ry + 22);
 
         ctx.textAlign = "left";
         ctx.fillStyle = "#22e564";
-        ctx.font = "600 12px Consolas, monospace";
-        ctx.fillText(truncateText(ctx, r.fix, rightW - 52), rightX + 28, ry + 31);
+        ctx.font = "700 23px Consolas, monospace";
+        const fixLines = wrapLines(ctx, r.fix, rw - 52, 2);
+        fixLines.forEach((ln, li) => ctx.fillText(ln, rx + 26, ry + 66 + li * 29));
       });
     }
 
-    // 6. Branded Footer Strip (y: 1042..1080)
+    // 6. Branded Footer Bar (y: 2050..2160)
     ctx.fillStyle = "#0e1015";
-    ctx.fillRect(0, 1044, W, 36);
+    ctx.fillRect(0, H - 104, W, 104);
     ctx.fillStyle = "#282c36";
-    ctx.fillRect(0, 1044, W, 1);
+    ctx.fillRect(0, H - 104, W, 2);
 
-    ctx.fillStyle = "#828b9b";
-    ctx.font = "600 12.5px 'Segoe UI', sans-serif";
+    ctx.fillStyle = "#9aa2b1";
+    ctx.font = "600 26px 'Segoe UI', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("Formetco Technical Support Engineering  •  Venue RTA Analyzer", 36, 1063);
+    ctx.fillText("Formetco TSE Toolkit  •  Venue RTA Analyzer Diagnostic Summary", M, H - 52);
 
     ctx.textAlign = "right";
-    ctx.font = "600 12px Consolas, monospace";
-    ctx.fillText(`1920x1080 Full-HD Acoustic Report  •  ${snapshot.timestamp}`, W - 36, 1063);
+    ctx.font = "600 24px Consolas, monospace";
+    ctx.fillText(`4K Report (3840x2160)  •  ${snapshot.timestamp}`, W - M, H - 52);
 
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.94);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
     return dataUrl.split(",")[1];
   }
 

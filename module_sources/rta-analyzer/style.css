@@ -88,8 +88,9 @@ body {
 .col-speed { grid-column: span 2; }
 .col-sens { grid-column: span 2; }
 .col-site { grid-column: span 3; }
+.col-logo { grid-column: span 3; }
 .col-actions {
-  grid-column: span 3;
+  grid-column: span 12;
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -97,9 +98,26 @@ body {
   flex-wrap: wrap;
 }
 
+.logo-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.school-logo-thumb {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #07080b;
+  border: 1px solid var(--border-strong);
+  padding: 2px;
+  flex-shrink: 0;
+}
+
 @media (max-width: 980px) {
   .col-device, .col-venue, .col-res,
-  .col-weight, .col-speed, .col-sens, .col-site, .col-actions {
+  .col-weight, .col-speed, .col-sens, .col-site, .col-logo, .col-actions {
     grid-column: span 6;
   }
   .col-actions { justify-content: flex-start; }

@@ -50,6 +50,8 @@
     lastUiUpdateMs: 0,
     rafId: null,
     hoverPos: null,
+    schoolLogoDataUrl: "",
+    schoolLogoName: "",
   };
 
   // --- DOM ---
@@ -60,6 +62,9 @@
   const elSpeed = document.getElementById("selSpeed");
   const elSensitivity = document.getElementById("selSensitivity");
   const elSiteName = document.getElementById("inpSiteName");
+  const elSchoolLogoPreview = document.getElementById("schoolLogoPreview");
+  const btnPickSchoolLogo = document.getElementById("btnPickSchoolLogo");
+  const btnClearSchoolLogo = document.getElementById("btnClearSchoolLogo");
 
   const btnRefreshDevices = document.getElementById("btnRefreshDevices");
   const btnStart = document.getElementById("btnStart");
@@ -811,7 +816,61 @@
     document.getElementById("spectroWrap").classList.toggle("visible", state.showSpectro);
   }
 
-  // --- Export Branded 1920x1080 Full-HD JPG Report ---
+  // --- School / Venue Logo Selection ---
+
+  function mimeFromPath(filePath) {
+    const lower = String(filePath || "").toLowerCase();
+    if (lower.endsWith(".png")) return "image/png";
+    if (lower.endsWith(".webp")) return "image/webp";
+    if (lower.endsWith(".svg")) return "image/svg+xml";
+    if (lower.endsWith(".bmp")) return "image/bmp";
+    if (lower.endsWith(".gif")) return "image/gif";
+    return "image/jpeg";
+  }
+
+  function updateSchoolLogoUI() {
+    if (state.schoolLogoDataUrl) {
+      elSchoolLogoPreview.src = state.schoolLogoDataUrl;
+      elSchoolLogoPreview.style.display = "block";
+      btnClearSchoolLogo.style.display = "inline-flex";
+      btnPickSchoolLogo.textContent = state.schoolLogoName
+        ? `Change (${state.schoolLogoName.slice(0, 14)})`
+        : "Change Logo";
+    } else {
+      elSchoolLogoPreview.src = "";
+      elSchoolLogoPreview.style.display = "none";
+      btnClearSchoolLogo.style.display = "none";
+      btnPickSchoolLogo.textContent = "Add Logo";
+    }
+  }
+
+  async function pickSchoolLogo() {
+    try {
+      const res = await toolkit.files.openFileDialog({
+        title: "Select School / Venue Logo Image",
+        filters: ["Image Files (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.svg)", "All files (*.*)"],
+        multiple: false,
+      });
+      if (res.canceled || !res.path) return;
+      const fileData = await toolkit.files.readBase64(res.path);
+      const mime = mimeFromPath(res.path);
+      state.schoolLogoDataUrl = `data:${mime};base64,${fileData.base64}`;
+      const parts = res.path.split(/[\\/]/);
+      state.schoolLogoName = parts[parts.length - 1] || "logo";
+      updateSchoolLogoUI();
+      toolkit.app.toast(`Added venue logo: ${state.schoolLogoName}`, "success");
+    } catch (e) {
+      toolkit.app.toast(`Could not load logo image: ${e.message}`, "error");
+    }
+  }
+
+  function clearSchoolLogo() {
+    state.schoolLogoDataUrl = "";
+    state.schoolLogoName = "";
+    updateSchoolLogoUI();
+  }
+
+  // --- Export Branded 4K UHD (3840x2160) Text-Report JPG ---
 
   async function exportEqReport() {
     const venue = Venues.getVenue(state.venueId);
@@ -826,7 +885,7 @@
 
     try {
       const res = await toolkit.files.saveFileDialog({
-        defaultName: `formetco-rta-${safeSite}-${dateStamp}.jpg`,
+        defaultName: `formetco-rta-4k-${safeSite}-${dateStamp}.jpg`,
         filters: ["JPEG Image (*.jpg;*.jpeg)", "All files (*.*)"],
       });
       if (res.canceled || !res.path) return;
@@ -837,34 +896,23 @@
 
       const snapshot = {
         siteName,
+        schoolLogoDataUrl: state.schoolLogoDataUrl,
         venue,
         deviceLabel,
         timestamp: now.toLocaleString(),
-        modeLabel: state.runningMic
-          ? state.frozen ? "LIVE MIC (FROZEN)" : "LIVE MEASUREMENT"
-          : state.simulating
-          ? "SIMULATED VENUE"
-          : "SNAPSHOT",
         resolution: state.resolution,
         weighting: state.weighting,
         fftSize: FFT_SIZE,
         sampleRate: state.sampleRate,
-        bands: state.bands,
-        smoothedBands: Float32Array.from(state.smoothedBands),
-        peakBands: Float32Array.from(state.peakBands),
-        rawFftDb: Float32Array.from(state.rawFftDb),
         rmsDb: state.rmsDb,
         peakDb: state.peakDb,
-        showFft: state.showFft,
-        showTarget: state.showTarget,
-        showPeak: state.showPeak,
         analysis: state.lastAnalysis,
         ringHistory: [...state.analyzer.ringHistory],
       };
 
       const jpgBase64 = await window.RtaReportExporter.renderJpegBase64(snapshot);
       await toolkit.files.writeBase64(outPath, jpgBase64);
-      toolkit.app.toast(`Exported 1920x1080 JPG report to ${outPath}`, "success");
+      toolkit.app.toast(`Exported 4K (3840x2160) JPG report to ${outPath}`, "success");
     } catch (e) {
       toolkit.app.toast(`Export failed: ${e.message}`, "error", 5000);
     }
@@ -943,6 +991,8 @@
     });
     btnResetPeaks.addEventListener("click", resetPeaks);
     btnExportReport.addEventListener("click", exportEqReport);
+    btnPickSchoolLogo.addEventListener("click", pickSchoolLogo);
+    btnClearSchoolLogo.addEventListener("click", clearSchoolLogo);
 
     btnCopyRings.addEventListener("click", async () => {
       const history = state.analyzer.ringHistory;

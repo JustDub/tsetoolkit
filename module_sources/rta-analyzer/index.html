@@ -63,8 +63,17 @@
         </div>
 
         <div class="field col-site">
-          <label for="inpSiteName">Site / Venue Name (for JPG Report)</label>
+          <label for="inpSiteName">Site / Venue Name (for 4K Report)</label>
           <input id="inpSiteName" type="text" class="select" placeholder="e.g. Mercer Stadium — Press Box" />
+        </div>
+
+        <div class="field col-logo">
+          <label>School / Venue Logo</label>
+          <div class="logo-picker">
+            <img id="schoolLogoPreview" class="school-logo-thumb" alt="School logo" style="display:none;" />
+            <button id="btnPickSchoolLogo" class="btn" style="flex:1;" title="Select a school or venue logo image to include on the 4K JPG report">Add Logo</button>
+            <button id="btnClearSchoolLogo" class="btn btn-icon" title="Remove school/venue logo" style="display:none;">×</button>
+          </div>
         </div>
 
         <div class="col-actions">
@@ -154,7 +163,7 @@
             <span>Problem Frequencies &amp; EQ Recommendations</span>
             <span class="count-pill" id="activeIssuesCount">0</span>
           </h3>
-          <button id="btnExportReport" class="btn btn-primary btn-sm">Export JPG Report (1920×1080)</button>
+          <button id="btnExportReport" class="btn btn-primary btn-sm">Export 4K JPG Report</button>
         </div>
         <div class="card-body" id="activeIssuesList">
           <div class="venue-box" id="venueAdviceBox"></div>
