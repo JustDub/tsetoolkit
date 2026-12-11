@@ -145,24 +145,33 @@ window.RfReportExporter = (function () {
     fillRoundRect(ctx, M, metaY, W - M * 2, metaH, 20, "#13151a", "#282c36", 2.5);
     fillRoundRect(ctx, M, metaY, 12, metaH, [20, 0, 0, 20], "#b1000f");
 
-    const a = snapshot.analysis || {
+    const rawAnalysis = snapshot.analysis || {
       openRanges: [],
       avoidRanges: [],
+      rfAvoid: [],
       estTotalChannels: 0,
       noiseFloorDbm: null,
       peakRfDbm: null,
     };
+    // Export strictly omits US FCC banned bands and Part 74 licensed-only channels
+    const exportOpenRanges = (rawAnalysis.openRanges || []).filter((r) => !r.licensedOnly);
+    const exportRfAvoid = (rawAnalysis.rfAvoid || rawAnalysis.avoidRanges || []).filter(
+      (r) => r.kind === "rf"
+    );
+    const exportEstChannels = exportOpenRanges.reduce((acc, r) => acc + (r.estChannels || 0), 0);
 
     const metaCells = [
       ["GENERATED", snapshot.timestamp],
       ["RF SCANNER SOURCE", snapshot.sourceLabel || "RF Spectrum Analyzer"],
       ["SCANNED BAND & THRESHOLD", `${snapshot.startMhz} – ${snapshot.stopMhz} MHz  •  Threshold ${snapshot.thresholdDbm} dBm`],
-      ["US FCC LICENSE MODE", snapshot.includeLicensed ? "Part 74 Licensed + Unlicensed" : "Unlicensed Only (US FCC Safe)"],
+      ["SPECTRUM FILTER", "US FCC Legal Unlicensed Bands Only"],
       [
         "NOISE FLOOR / PEAK RF",
-        a.noiseFloorDbm !== null ? `${a.noiseFloorDbm.toFixed(1)} dBm  /  ${a.peakRfDbm.toFixed(1)} dBm` : "N/A",
+        rawAnalysis.noiseFloorDbm !== null
+          ? `${rawAnalysis.noiseFloorDbm.toFixed(1)} dBm  /  ${rawAnalysis.peakRfDbm.toFixed(1)} dBm`
+          : "N/A",
       ],
-      ["EST. OPEN WIRELESS CHANNELS", `${a.estTotalChannels} Channels (${a.openRanges.length} Open Ranges)`],
+      ["EST. OPEN WIRELESS CHANNELS", `${exportEstChannels} Channels (${exportOpenRanges.length} Open Ranges)`],
     ];
 
     const colW = (W - M * 2 - 80) / 3;
@@ -178,7 +187,7 @@ window.RfReportExporter = (function () {
       ctx.font = "700 22px 'Segoe UI', sans-serif";
       ctx.fillText(k, cx, cy);
 
-      ctx.fillStyle = idx === 5 && a.estTotalChannels > 0 ? "#22e564" : "#ffffff";
+      ctx.fillStyle = idx === 5 && exportEstChannels > 0 ? "#22e564" : "#ffffff";
       ctx.font = "700 28px Consolas, monospace";
       ctx.fillText(wrapLines(ctx, v, colW - 36, 1)[0], cx, cy + 32);
     });
@@ -222,9 +231,9 @@ window.RfReportExporter = (function () {
     ctx.fillStyle = "#22e564";
     ctx.font = "700 24px Consolas, monospace";
     ctx.textAlign = "center";
-    ctx.fillText(`${a.openRanges.length} Ranges`, M + leftW - 122, bodyY + 46);
+    ctx.fillText(`${exportOpenRanges.length} Ranges`, M + leftW - 122, bodyY + 46);
 
-    if (a.openRanges.length === 0) {
+    if (exportOpenRanges.length === 0) {
       ctx.fillStyle = "#ffb000";
       ctx.font = "700 34px 'Segoe UI', sans-serif";
       ctx.textAlign = "center";
@@ -233,7 +242,7 @@ window.RfReportExporter = (function () {
       ctx.font = "500 26px 'Segoe UI', sans-serif";
       ctx.fillText("Try scanning a wider legal US UHF/VHF band or adjusting threshold.", M + leftW / 2, bodyY + 675);
     } else {
-      const shownOpen = a.openRanges.slice(0, 7);
+      const shownOpen = exportOpenRanges.slice(0, 7);
       const oGap = 18;
       const oH = Math.min(162, Math.floor((bodyH - 150 - oGap * (shownOpen.length - 1)) / shownOpen.length));
 
@@ -285,7 +294,7 @@ window.RfReportExporter = (function () {
       });
     }
 
-    // --- RIGHT COLUMN: DEFINITE DO NOT USE (US BANNED + HIGH RF INTERFERENCE) ---
+    // --- RIGHT COLUMN: DEFINITE DO NOT USE — MEASURED OCCUPIED / INTERFERENCE ONLY ---
     fillRoundRect(ctx, rightX, bodyY, rightW, bodyH, 22, "#13151a", "#282c36", 2.5);
     ctx.save();
     ctx.beginPath();
@@ -300,7 +309,7 @@ window.RfReportExporter = (function () {
     ctx.font = "800 32px 'Segoe UI', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("DEFINITE DO NOT USE FREQUENCIES", rightX + 36, bodyY + 46);
+    ctx.fillText("DEFINITE DO NOT USE (OCCUPIED RF)", rightX + 36, bodyY + 46);
 
     fillRoundRect(
       ctx,
@@ -309,22 +318,25 @@ window.RfReportExporter = (function () {
       176,
       46,
       23,
-      "rgba(177, 0, 15, 0.28)",
-      "#d41424",
+      exportRfAvoid.length ? "rgba(177, 0, 15, 0.28)" : "#191c22",
+      exportRfAvoid.length ? "#d41424" : "#3a404e",
       2
     );
-    ctx.fillStyle = "#ff8a93";
+    ctx.fillStyle = exportRfAvoid.length ? "#ff8a93" : "#cbd5e1";
     ctx.font = "700 24px Consolas, monospace";
     ctx.textAlign = "center";
-    ctx.fillText(`${a.avoidRanges.length} Blocked`, rightX + rightW - 122, bodyY + 46);
+    ctx.fillText(`${exportRfAvoid.length} Occupied`, rightX + rightW - 122, bodyY + 46);
 
-    if (a.avoidRanges.length === 0) {
-      ctx.fillStyle = "#9aa2b1";
-      ctx.font = "600 32px 'Segoe UI', sans-serif";
+    if (exportRfAvoid.length === 0) {
+      ctx.fillStyle = "#22e564";
+      ctx.font = "700 32px 'Segoe UI', sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("No Occupied or Banned Bands in Scan Span", rightX + rightW / 2, bodyY + 620);
+      ctx.fillText("No High-RF Interference Detected", rightX + rightW / 2, bodyY + 620);
+      ctx.fillStyle = "#9aa2b1";
+      ctx.font = "500 25px 'Segoe UI', sans-serif";
+      ctx.fillText("No occupied broadcast or interfering signals above threshold.", rightX + rightW / 2, bodyY + 675);
     } else {
-      const shownAvoid = a.avoidRanges.slice(0, 8);
+      const shownAvoid = exportRfAvoid.slice(0, 8);
       const aGap = 16;
       const aH = Math.min(144, Math.floor((bodyH - 150 - aGap * (shownAvoid.length - 1)) / shownAvoid.length));
 
@@ -332,41 +344,20 @@ window.RfReportExporter = (function () {
         const ay = bodyY + 122 + idx * (aH + aGap);
         const ax = rightX + 28;
         const aw = rightW - 56;
-        const isBanned = r.kind === "banned" || r.kind === "licensed_only";
-        const accent = isBanned ? "#ff3131" : "#ffb000";
+        const accent = "#ff3131";
 
-        fillRoundRect(
-          ctx,
-          ax,
-          ay,
-          aw,
-          aH,
-          14,
-          isBanned ? "rgba(177, 0, 15, 0.15)" : "#0c0d10",
-          "#282c36",
-          2
-        );
+        fillRoundRect(ctx, ax, ay, aw, aH, 14, "rgba(177, 0, 15, 0.13)", "#282c36", 2);
         fillRoundRect(ctx, ax, ay, 10, aH, [14, 0, 0, 14], accent);
 
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillStyle = "#ffffff";
         ctx.font = "800 29px Consolas, monospace";
-        ctx.fillText(wrapLines(ctx, r.label, aw - 330, 1)[0], ax + 26, ay + 18);
+        ctx.fillText(wrapLines(ctx, r.label, aw - 350, 1)[0], ax + 26, ay + 18);
 
         ctx.font = "800 18px 'Segoe UI', sans-serif";
         const bw = ctx.measureText(r.badge).width + 30;
-        fillRoundRect(
-          ctx,
-          ax + aw - bw - 20,
-          ay + 18,
-          bw,
-          34,
-          7,
-          isBanned ? "#b1000f" : "#1c202a",
-          accent,
-          2
-        );
+        fillRoundRect(ctx, ax + aw - bw - 20, ay + 18, bw, 34, 7, "#b1000f", accent, 2);
         ctx.fillStyle = "#ffffff";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
@@ -376,8 +367,7 @@ window.RfReportExporter = (function () {
         ctx.textBaseline = "top";
         ctx.fillStyle = "#cbd5e1";
         ctx.font = "500 23px 'Segoe UI', sans-serif";
-        const peakNote = r.peakDbm !== null && Number.isFinite(r.peakDbm) ? ` [Measured Peak: ${r.peakDbm.toFixed(1)} dBm]` : "";
-        const reasonLines = wrapLines(ctx, `${r.reason}${peakNote}`, aw - 48, 2);
+        const reasonLines = wrapLines(ctx, r.reason, aw - 48, 2);
         reasonLines.forEach((ln, li) => ctx.fillText(ln, ax + 26, ay + 64 + li * 29));
       });
     }

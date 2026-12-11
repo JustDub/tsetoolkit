@@ -265,6 +265,7 @@ window.RfFccUs = (function () {
             tvLabel,
             bandNote: legalInfo.powerNote,
             bandLabel: legalInfo.label,
+            licensedOnly: Boolean(legalInfo.licensedOnly),
           });
         }
       }

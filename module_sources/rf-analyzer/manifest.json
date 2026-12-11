@@ -1,7 +1,7 @@
 {
   "id": "rf-analyzer",
   "name": "RF Spectrum Analyzer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Scan local RF spectrum via USB RF analyzers (RF Explorer, TinySA) or networked Shure wireless receivers, identify US FCC-legal open mic ranges and definite do-not-use frequencies, and export 4K branded reports.",
   "category": "Audio & RF",
   "author": "Formetco TSE",
