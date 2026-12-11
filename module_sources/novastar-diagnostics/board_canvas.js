@@ -22,6 +22,7 @@ window.NovaStarBoardCanvas = (function () {
   }
 
   function tempColor(tempC) {
+    if (tempC === null || tempC === undefined || Number.isNaN(Number(tempC))) return "#475569";
     if (tempC >= 58) return "#dc2626";
     if (tempC >= 50) return "#d97706";
     if (tempC >= 43) return "#ca8a04";
@@ -29,6 +30,7 @@ window.NovaStarBoardCanvas = (function () {
   }
 
   function voltageColor(v) {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return "#475569";
     if (v < 4.75 || v > 5.3) return "#dc2626";
     if (v < 4.85 || v > 5.2) return "#d97706";
     return "#0284c7";
@@ -279,26 +281,30 @@ window.NovaStarBoardCanvas = (function () {
         ctx.font = `600 ${subFont}px Consolas, monospace`;
         ctx.fillText(`(${Math.round(px)},${Math.round(py)})`, midX, midY + Math.round(9 * scaleFactor));
       } else if (overlay === "thermal") {
-        ctx.fillStyle = "#ffffff";
+        const hasT = cab.tempC !== null && cab.tempC !== undefined;
+        ctx.fillStyle = hasT ? "#ffffff" : "#94a3b8";
         ctx.font = `800 ${mainFont}px Consolas, monospace`;
-        ctx.fillText(`${cab.tempC.toFixed(1)}°C`, midX, midY - Math.round(5 * scaleFactor));
+        ctx.fillText(hasT ? `${Number(cab.tempC).toFixed(1)}°C` : "N/A", midX, midY - Math.round(5 * scaleFactor));
         ctx.fillStyle = "#cbd5e1";
         ctx.font = `600 ${subFont}px Consolas, monospace`;
         ctx.fillText(cab.id, midX, midY + Math.round(9 * scaleFactor));
       } else if (overlay === "power") {
-        ctx.fillStyle = "#ffffff";
+        const hasV = cab.voltage !== null && cab.voltage !== undefined;
+        const hasW = cab.powerW !== null && cab.powerW !== undefined;
+        ctx.fillStyle = hasV ? "#ffffff" : "#94a3b8";
         ctx.font = `800 ${mainFont}px Consolas, monospace`;
-        ctx.fillText(`${cab.voltage.toFixed(2)}V`, midX, midY - Math.round(5 * scaleFactor));
+        ctx.fillText(hasV ? `${Number(cab.voltage).toFixed(2)}V` : "N/A", midX, midY - Math.round(5 * scaleFactor));
         ctx.fillStyle = "#cbd5e1";
         ctx.font = `600 ${subFont}px Consolas, monospace`;
-        ctx.fillText(`${cab.powerW}W`, midX, midY + Math.round(9 * scaleFactor));
+        ctx.fillText(hasW ? `${cab.powerW}W` : cab.id, midX, midY + Math.round(9 * scaleFactor));
       } else {
+        const hasT = cab.tempC !== null && cab.tempC !== undefined;
         ctx.fillStyle = hasPort ? "#ffffff" : "#94a3b8";
         ctx.font = `800 ${mainFont}px Consolas, monospace`;
         ctx.fillText(hasPort ? `P${cab.port}-C${cab.cardIndex}` : "UNWIRED", midX, midY - Math.round(5 * scaleFactor));
         ctx.fillStyle = "#9aa2b1";
         ctx.font = `600 ${subFont}px Consolas, monospace`;
-        ctx.fillText(`${cab.tempC.toFixed(0)}°C`, midX, midY + Math.round(9 * scaleFactor));
+        ctx.fillText(hasT ? `${Number(cab.tempC).toFixed(0)}°C` : `${pw}×${ph}`, midX, midY + Math.round(9 * scaleFactor));
       }
 
       hitRects.push({ x: cx, y: cy, w: cw, h: ch, cab });

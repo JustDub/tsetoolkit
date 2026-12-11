@@ -338,12 +338,12 @@
     state.processors = Engine.buildSimulatedFleet();
     state.selectedProcId = state.processors[0].id;
     state.selectedCabId = state.processors[0].cabinets[0]?.id || null;
-    valScanStatus.textContent = "Simulation Mode — 4 stadium NovaStar processors loaded";
-    addLog("info", "Loaded simulated stadium NovaStar fleet (H9 Enhanced, VX1000, MX40 Pro COEX, MCTRL4K).");
+    valScanStatus.textContent = `Simulation Mode — ${state.processors.length} demo NovaStar processors loaded`;
+    addLog("info", "Loaded offline demo simulator (H9 Enhanced, VX1000, MX40 Pro COEX).");
     renderFleet();
     renderWorkbench();
     toolkit.app.setTabBadge("SIM");
-    toolkit.app.toast("Loaded 4 simulated NovaStar processors (H9 Enhanced, VX1000, MX40 Pro, MCTRL4K).", "info");
+    toolkit.app.toast(`Loaded ${state.processors.length} offline demo processors (H9 Enhanced, VX1000, MX40 Pro).`, "info");
   }
 
   // --- Render Fleet Rail ---
@@ -363,7 +363,11 @@
     fleetList.innerHTML = state.processors
       .map((p) => {
         const activeOut = (p.outputs || []).filter((o) => o.active).length;
-        const peakT = (p.cabinets || []).reduce((m, c) => Math.max(m, c.tempC || 0), p.chassis?.boardTempC || 0);
+        const temps = (p.cabinets || []).map((c) => c.tempC).filter((t) => t !== null && t !== undefined);
+        if (p.chassis?.boardTempC !== null && p.chassis?.boardTempC !== undefined) temps.push(p.chassis.boardTempC);
+        const peakTxt = temps.length ? `${Math.max(...temps).toFixed(0)}°C` : "Temp —";
+        const brTxt = p.brightnessPct !== null && p.brightnessPct !== undefined ? `${p.brightnessPct}%` : "Br —";
+        const resTxt = p.layout?.totalW ? `${p.layout.totalW}×${p.layout.totalH} (${activeOut}P)` : `${activeOut}P Active`;
         return `
           <div class="fleet-item ${p.id === state.selectedProcId ? "selected" : ""}" data-proc-id="${esc(p.id)}">
             <div class="fleet-item-top">
@@ -372,8 +376,8 @@
             </div>
             <div class="fleet-ip">${esc(p.ip)}:${p.port} • ${esc(p.protocol === "hseries" ? "H-Series" : p.protocol === "coex" ? "COEX" : "Mars/VX")}</div>
             <div class="fleet-sub">
-              <span>${p.layout.totalW}×${p.layout.totalH} (${activeOut}P)</span>
-              <span>${p.brightnessPct}% • ${peakT.toFixed(0)}°C</span>
+              <span>${esc(resTxt)}</span>
+              <span>${esc(brTxt)} • ${esc(peakTxt)}</span>
             </div>
           </div>
         `;
@@ -408,9 +412,10 @@
     const isHSeries = proc.protocol === "hseries";
     procName.textContent = proc.name;
     procProtoBadge.textContent = proc.protocolLabel;
-    procStateBadge.textContent = proc.simulated ? "SIMULATED" : "ONLINE";
+    procStateBadge.textContent = proc.simulated ? "SIMULATED" : "LIVE HARDWARE";
     procStateBadge.className = proc.simulated ? "state-badge sim" : "state-badge";
-    procMetaLine.textContent = `IP ${proc.ip}:${proc.port}  •  MAC ${proc.mac || "—"}  •  FW ${proc.firmware}  •  SN ${proc.serial || "—"}`;
+    const summaryExtra = proc.lastReadSummary ? `  •  ${proc.lastReadSummary}` : "";
+    procMetaLine.textContent = `IP ${proc.ip}:${proc.port}  •  MAC ${proc.mac || "—"}  •  FW ${proc.firmware || "Not Reported"}  •  SN ${proc.serial || "—"}${summaryExtra}`;
     btnOpenWebUi.style.display = isHSeries || proc.protocol === "coex" ? "inline-flex" : "none";
     hseriesBar.style.display = isHSeries ? "flex" : "none";
     tabBtnHSeries.style.display = isHSeries ? "inline-block" : "none";
@@ -423,29 +428,60 @@
       renderHSeriesSection(proc);
     }
 
-    // Vitals Strip
+    // Vitals Strip (100% honest — shows "Not Reported" when real hardware has not returned a field)
     const activeIn = (proc.inputs || []).find((i) => i.selected) || (proc.inputs || []).find((i) => i.active);
     const activeOuts = (proc.outputs || []).filter((o) => o.active);
-    const peakTemp = (proc.cabinets || []).reduce((m, c) => Math.max(m, c.tempC || 0), proc.chassis.boardTempC);
-    const minVolt = (proc.cabinets || []).reduce((m, c) => Math.min(m, c.voltage || 5), 5.0);
-    const totalW = (proc.cabinets || []).reduce((a, c) => a + (c.powerW || 0), 0);
+    const cabTemps = (proc.cabinets || []).map((c) => c.tempC).filter((t) => t !== null && t !== undefined);
+    const allTemps = proc.chassis?.boardTempC !== null && proc.chassis?.boardTempC !== undefined
+      ? [proc.chassis.boardTempC, ...cabTemps]
+      : cabTemps;
+    const peakTemp = allTemps.length ? Math.max(...allTemps) : null;
+    const cabVolts = (proc.cabinets || []).map((c) => c.voltage).filter((v) => v !== null && v !== undefined);
+    const minVolt = cabVolts.length ? Math.min(...cabVolts) : null;
+    const cabPowers = (proc.cabinets || []).map((c) => c.powerW).filter((w) => w !== null && w !== undefined);
+    const totalW = cabPowers.length ? cabPowers.reduce((a, b) => a + b, 0) : null;
 
-    vitDisplayMode.textContent = proc.testPattern !== "off"
+    vitDisplayMode.textContent = proc.testPattern && proc.testPattern !== "off"
       ? `Pattern: ${proc.testPattern.toUpperCase()}`
-      : proc.displayMode.toUpperCase();
-    vitMappingState.textContent = proc.mappingEnabled ? "Mapping: ACTIVE (ON)" : "Mapping: OFF";
-    vitBrightness.textContent = `${proc.brightnessPct}%`;
-    vitNits.textContent = `~${Math.round((proc.brightnessPct / 100) * (proc.maxNits || 1200))} nits`;
-    vitActiveInput.textContent = activeIn ? activeIn.name : "No Signal";
-    vitInputRes.textContent = activeIn && activeIn.active ? `${activeIn.res} @ ${activeIn.hz}` : "Inactive";
-    vitOutputs.textContent = `${activeOuts.length} / ${(proc.outputs || []).length} Active`;
-    vitCabinets.textContent = `${proc.cabinets.length} Cabinets (${proc.layout.totalW}×${proc.layout.totalH})`;
-    vitTemp.textContent = `${proc.chassis.boardTempC.toFixed(1)}°C / ${peakTemp.toFixed(1)}°C`;
-    vitTempSub.textContent = `FPGA ${proc.chassis.fpgaTempC.toFixed(1)}°C • Fan ${proc.chassis.fanRpm} RPM`;
-    vitTempCard.className = peakTemp >= 60 ? "vital-card crit" : peakTemp >= 52 ? "vital-card warn" : "vital-card";
-    vitPower.textContent = `${(totalW / 1000).toFixed(2)} kW`;
-    vitVoltage.textContent = `Min Cab ${minVolt.toFixed(2)}V • +5V ${proc.chassis.voltage5V.toFixed(2)}V`;
-    vitPowerCard.className = minVolt < 4.75 ? "vital-card crit" : minVolt < 4.85 ? "vital-card warn" : "vital-card";
+      : proc.displayMode
+      ? proc.displayMode.toUpperCase()
+      : "Not Reported";
+    vitMappingState.textContent =
+      proc.mappingEnabled === null || proc.mappingEnabled === undefined
+        ? "Mapping: —"
+        : proc.mappingEnabled
+        ? "Mapping: ACTIVE (ON)"
+        : "Mapping: OFF";
+
+    const hasBr = proc.brightnessPct !== null && proc.brightnessPct !== undefined;
+    vitBrightness.textContent = hasBr ? `${proc.brightnessPct}%` : "Not Reported";
+    vitNits.textContent = hasBr && proc.maxNits ? `~${Math.round((proc.brightnessPct / 100) * proc.maxNits)} nits` : hasBr ? `${Math.round((proc.brightnessPct / 100) * 255)} / 255` : "—";
+
+    vitActiveInput.textContent = activeIn ? activeIn.name : (proc.inputs || []).length ? "No Active Signal" : "Not Reported";
+    vitInputRes.textContent = activeIn && activeIn.active ? `${activeIn.res} @ ${activeIn.hz}` : (proc.inputs || []).length ? "Inactive" : "—";
+
+    vitOutputs.textContent = (proc.outputs || []).length ? `${activeOuts.length} / ${proc.outputs.length} Active` : "Not Reported";
+    vitCabinets.textContent = proc.cabinets.length
+      ? `${proc.cabinets.length} Cabinets (${proc.layout.totalW}×${proc.layout.totalH})`
+      : "0 Cabinets Read";
+
+    const bTemp = proc.chassis?.boardTempC;
+    vitTemp.textContent =
+      bTemp !== null && bTemp !== undefined && peakTemp !== null
+        ? `${Number(bTemp).toFixed(1)}°C / ${peakTemp.toFixed(1)}°C`
+        : peakTemp !== null
+        ? `${peakTemp.toFixed(1)}°C`
+        : "Not Reported";
+    const fpgaTxt = proc.chassis?.fpgaTempC !== null && proc.chassis?.fpgaTempC !== undefined ? `FPGA ${Number(proc.chassis.fpgaTempC).toFixed(1)}°C` : "";
+    const fanTxt = proc.chassis?.fanRpm !== null && proc.chassis?.fanRpm !== undefined ? `Fan ${proc.chassis.fanRpm} RPM` : "";
+    vitTempSub.textContent = [fpgaTxt, fanTxt].filter(Boolean).join(" • ") || "No sensor telemetry reported";
+    vitTempCard.className = peakTemp !== null && peakTemp >= 60 ? "vital-card crit" : peakTemp !== null && peakTemp >= 52 ? "vital-card warn" : "vital-card";
+
+    vitPower.textContent = totalW !== null ? `${(totalW / 1000).toFixed(2)} kW` : minVolt !== null ? `${minVolt.toFixed(2)} V` : "Not Reported";
+    const v5Txt = proc.chassis?.voltage5V !== null && proc.chassis?.voltage5V !== undefined ? `+5V ${Number(proc.chassis.voltage5V).toFixed(2)}V` : "";
+    const minVTxt = minVolt !== null ? `Min Cab ${minVolt.toFixed(2)}V` : "";
+    vitVoltage.textContent = [minVTxt, v5Txt].filter(Boolean).join(" • ") || "No power telemetry reported";
+    vitPowerCard.className = minVolt !== null && minVolt < 4.75 ? "vital-card crit" : minVolt !== null && minVolt < 4.85 ? "vital-card warn" : "vital-card";
 
     // Tab 1: Controls, Mapping, Brightness & Test Patterns
     tagDirtyState.style.display = proc.dirty ? "inline-block" : "none";
@@ -453,27 +489,32 @@
     btnToggleMapping.className = proc.mappingEnabled ? "btn btn-mapping active" : "btn btn-mapping";
 
     document.querySelectorAll("#displayModeBtns .seg-btn").forEach((b) => {
-      b.classList.toggle("active", b.getAttribute("data-mode") === proc.displayMode && proc.testPattern === "off");
+      b.classList.toggle("active", Boolean(proc.displayMode) && b.getAttribute("data-mode") === proc.displayMode && (!proc.testPattern || proc.testPattern === "off"));
     });
 
-    rngBrightness.value = String(proc.brightnessPct);
-    const brByte = Math.round((proc.brightnessPct / 100) * 255);
-    valBrightnessReadout.textContent = `${proc.brightnessPct}% (${brByte} / 255)`;
+    rngBrightness.value = String(hasBr ? proc.brightnessPct : 0);
+    valBrightnessReadout.textContent = hasBr
+      ? `${proc.brightnessPct}% (${Math.round((proc.brightnessPct / 100) * 255)} / 255)`
+      : "Not Reported (Drag to set)";
     selGamma.value = String(proc.gamma || 2.8);
     selColorTemp.value = String(proc.colorTemp || 6500);
 
-    valActivePattern.textContent = Engine.MARS_TEST_PATTERNS[proc.testPattern]?.label || "Off (Live Signal)";
+    valActivePattern.textContent = proc.testPattern
+      ? (Engine.MARS_TEST_PATTERNS[proc.testPattern]?.label || proc.testPattern)
+      : "Not Reported";
     document.querySelectorAll("#patternGrid .pat-tile").forEach((t) => {
-      t.classList.toggle("active", t.getAttribute("data-pattern") === proc.testPattern);
+      t.classList.toggle("active", Boolean(proc.testPattern) && t.getAttribute("data-pattern") === proc.testPattern);
     });
 
     // Tab 2: Board Layout & Inspector
-    valBoardResolution.textContent = `Canvas: ${proc.layout.totalW} × ${proc.layout.totalH} px  •  ${proc.cabinets.length} Cabinets`;
-    inpLayCols.value = String(proc.layout.cols);
-    inpLayRows.value = String(proc.layout.rows);
-    inpCabW.value = String(proc.layout.cabW);
-    inpCabH.value = String(proc.layout.cabH);
-    selLayRouting.value = proc.layout.routing || "row_snake_tl";
+    valBoardResolution.textContent = proc.layout?.totalW
+      ? `Canvas: ${proc.layout.totalW} × ${proc.layout.totalH} px  •  ${proc.cabinets.length} Cabinets`
+      : `Canvas: Not Reported by Hardware (0 Cabinets)`;
+    inpLayCols.value = String(proc.layout?.cols || 8);
+    inpLayRows.value = String(proc.layout?.rows || 4);
+    inpCabW.value = String(proc.layout?.cabW || 256);
+    inpCabH.value = String(proc.layout?.cabH || 256);
+    selLayRouting.value = proc.layout?.routing || "row_snake_tl";
     syncDragToolbarUI(proc);
     renderBoardCanvas();
     renderCabinetInspector();
@@ -489,18 +530,25 @@
     const screens = proc.screens || [];
     const activeScr = screens.find((s) => s.id === proc.activeScreenId) || screens[0];
 
-    selHScreen.innerHTML = screens
-      .map(
-        (s) =>
-          `<option value="${s.id}" ${s.id === proc.activeScreenId ? "selected" : ""}>${esc(s.name)} (${s.layout.totalW}×${s.layout.totalH})</option>`
-      )
-      .join("");
+    if (!screens.length) {
+      selHScreen.innerHTML = `<option value="0">Screen 1 (Default — No screen list reported)</option>`;
+    } else {
+      selHScreen.innerHTML = screens
+        .map(
+          (s) =>
+            `<option value="${s.id}" ${s.id === proc.activeScreenId ? "selected" : ""}>${esc(s.name)}${s.layout?.totalW ? ` (${s.layout.totalW}×${s.layout.totalH})` : ""}</option>`
+        )
+        .join("");
+    }
 
-    const curPresetId = activeScr?.activePresetId ?? 1;
-    hPresetBtns.innerHTML = (proc.presets || [])
+    const curPresetId = activeScr?.activePresetId ?? null;
+    const presetList = (proc.presets || []).length
+      ? proc.presets
+      : [1, 2, 3, 4, 5, 6].map((n) => ({ id: n, name: `Preset ${n}` }));
+    hPresetBtns.innerHTML = presetList
       .map(
         (pr) =>
-          `<button class="preset-btn ${pr.id === curPresetId ? "active" : ""}" data-h-preset="${pr.id}">P${pr.id}: ${esc(pr.name)}</button>`
+          `<button class="preset-btn ${pr.id === curPresetId ? "active" : ""}" data-h-preset="${pr.id}">P${pr.id}${pr.name !== `Preset ${pr.id}` ? `: ${esc(pr.name)}` : ""}</button>`
       )
       .join("");
 
@@ -509,20 +557,22 @@
         const pid = Number(btn.getAttribute("data-h-preset"));
         await Engine.recallHSeriesPreset(proc, pid, addLog);
         renderWorkbench();
-        toolkit.app.toast(`Recalled H-Series Preset #${pid} on ${activeScr?.name || "Screen 1"}.`, "success", 2200);
+        toolkit.app.toast(`Sent Preset #${pid} recall command (W0201).`, "success", 2200);
       });
     });
 
     // Layers List
     const layers = activeScr?.layers || [];
     if (!layers.length) {
-      hLayersList.innerHTML = `<div class="fleet-empty">No active layers on this screen. Click <strong>+ Add Layer</strong> to open a video window.</div>`;
+      hLayersList.innerHTML = `<div class="fleet-empty">No active layers reported by hardware yet. Click <strong>+ Add Layer</strong> to send a new layer, or check the <strong>Protocol Console</strong>.</div>`;
     } else {
       hLayersList.innerHTML = layers
         .map((l) => {
-          const inputOpts = (proc.inputs || [])
-            .map((inp) => `<option value="${esc(inp.id)}" ${inp.id === l.inputId ? "selected" : ""}>${esc(inp.name)}${inp.active ? " ●" : " (Off)"}</option>`)
-            .join("");
+          const inputOpts = (proc.inputs || []).length
+            ? proc.inputs
+                .map((inp) => `<option value="${esc(inp.id)}" ${inp.id === l.inputId ? "selected" : ""}>${esc(inp.name)}${inp.active ? " ●" : " (Off)"}</option>`)
+                .join("")
+            : `<option value="">Input #1</option>`;
           return `
             <div class="layer-card" data-layer-id="${l.id}">
               <div class="layer-head">
@@ -572,7 +622,7 @@
           };
           await Engine.updateHSeriesLayer(proc, lid, updates, addLog);
           renderWorkbench();
-          toolkit.app.toast(`Updated H-Series Layer #${lid} on hardware.`, "success", 2000);
+          toolkit.app.toast(`Sent H-Series Layer #${lid} update.`, "success", 2000);
         });
       });
 
@@ -581,34 +631,40 @@
           const lid = Number(btn.getAttribute("data-layer-del"));
           await Engine.removeHSeriesLayer(proc, lid, addLog);
           renderWorkbench();
-          toolkit.app.toast(`Closed Layer #${lid}.`, "info", 1800);
+          toolkit.app.toast(`Sent Close Layer #${lid}.`, "info", 1800);
         });
       });
     }
 
     // Modular Card Slots List
     const slots = proc.slots || [];
-    const totalSlotW = slots.filter((s) => !s.slot.startsWith("PSU")).reduce((a, s) => a + (s.powerW || 0), 0);
-    valHSlotsSummary.textContent = `${slots.length} Modules Installed • Chassis ~${totalSlotW}W`;
-    hSlotsList.innerHTML = slots
-      .map((s) => {
-        const bCls = s.slot.startsWith("PSU") ? "psu" : s.slot.startsWith("OUT") ? "out" : "";
-        const tCls = s.tempC >= 55 ? "temp-hot" : s.tempC >= 48 ? "temp-warn" : "temp-ok";
-        return `
-          <div class="slot-row">
-            <span class="slot-badge ${bCls}">${esc(s.slot)}</span>
-            <div class="io-left">
-              <span class="io-name">${esc(s.card)}</span>
-              <span class="io-detail">${esc(s.role)} • ${esc(s.activePorts)}</span>
+    if (!slots.length) {
+      valHSlotsSummary.textContent = "Not Reported by Hardware";
+      hSlotsList.innerHTML = `<div class="fleet-empty">No modular card slot data returned by this processor. Use <strong>Open Web UI</strong> to view H-Series slots or check OpenAPI/UDP 6000 settings.</div>`;
+    } else {
+      const totalSlotW = slots.filter((s) => !s.slot.startsWith("PSU")).reduce((a, s) => a + (s.powerW || 0), 0);
+      valHSlotsSummary.textContent = `${slots.length} Modules Installed • Chassis ~${totalSlotW}W`;
+      hSlotsList.innerHTML = slots
+        .map((s) => {
+          const bCls = s.slot.startsWith("PSU") ? "psu" : s.slot.startsWith("OUT") ? "out" : "";
+          const hasT = s.tempC !== null && s.tempC !== undefined;
+          const tCls = hasT && s.tempC >= 55 ? "temp-hot" : hasT && s.tempC >= 48 ? "temp-warn" : "temp-ok";
+          return `
+            <div class="slot-row">
+              <span class="slot-badge ${bCls}">${esc(s.slot)}</span>
+              <div class="io-left">
+                <span class="io-name">${esc(s.card)}</span>
+                <span class="io-detail">${esc(s.role)}${s.activePorts ? ` • ${esc(s.activePorts)}` : ""}</span>
+              </div>
+              <div class="slot-metrics">
+                <div class="${tCls}">${hasT ? `${Number(s.tempC).toFixed(1)}°C` : "—"}</div>
+                <div>${s.powerW !== null && s.powerW !== undefined ? `${s.powerW} W • ` : ""}${esc(s.status || "—")}</div>
+              </div>
             </div>
-            <div class="slot-metrics">
-              <div class="${tCls}">${s.tempC.toFixed(1)}°C</div>
-              <div>${s.powerW} W • ${esc(s.status)}</div>
-            </div>
-          </div>
-        `;
-      })
-      .join("");
+          `;
+        })
+        .join("");
+    }
   }
 
   function syncDragToolbarUI(proc) {
@@ -747,22 +803,29 @@
     const proc = currentProc();
     const cab = proc?.cabinets?.find((c) => c.id === state.selectedCabId);
     if (!cab) {
-      cabinetInspectorBody.innerHTML =
-        "Click any cabinet on the board layout to inspect its Ethernet port, pixel coordinates, temperature, voltage, and link status.";
+      cabinetInspectorBody.innerHTML = proc?.cabinets?.length
+        ? "Click any cabinet on the board layout to inspect its Ethernet port, pixel coordinates, temperature, voltage, and link status."
+        : "No cabinets read from hardware yet. Click <strong>Read from Hardware</strong>, check the <strong>Protocol Console</strong>, or use the Layout Editor / <strong>+ Add Cabinet</strong> to build a layout.";
       return;
     }
-    const tempF = (cab.tempC * 9) / 5 + 32;
+    const hasT = cab.tempC !== null && cab.tempC !== undefined;
+    const hasV = cab.voltage !== null && cab.voltage !== undefined;
+    const hasW = cab.powerW !== null && cab.powerW !== undefined;
+    const tempStr = hasT ? `${Number(cab.tempC).toFixed(1)}°C / ${((Number(cab.tempC) * 9) / 5 + 32).toFixed(1)}°F` : "Not Reported";
+    const tCls = !hasT ? "" : cab.tempC >= 58 ? "temp-hot" : cab.tempC >= 50 ? "temp-warn" : "temp-ok";
+    const vCls = !hasV ? "" : cab.voltage < 4.75 ? "temp-hot" : "temp-ok";
+
     cabinetInspectorBody.innerHTML = `
       <div class="insp-kv"><span>Cabinet ID</span><span>${esc(cab.id)}</span></div>
-      <div class="insp-kv"><span>Ethernet Port</span><span>Port ${cab.port} (Card #${cab.cardIndex})</span></div>
+      <div class="insp-kv"><span>Ethernet Port</span><span>${cab.port > 0 ? `Port ${cab.port} (Card #${cab.cardIndex})` : "Unwired"}</span></div>
       <div class="insp-kv"><span>Grid Position</span><span>Col ${cab.col + 1}, Row ${cab.row + 1}</span></div>
       <div class="insp-kv"><span>Pixel Origin (X, Y)</span><span>(${cab.x}, ${cab.y})</span></div>
       <div class="insp-kv"><span>Resolution</span><span>${cab.w} × ${cab.h} px</span></div>
-      <div class="insp-kv"><span>Temperature</span><span class="${cab.tempC >= 58 ? "temp-hot" : cab.tempC >= 50 ? "temp-warn" : "temp-ok"}">${cab.tempC.toFixed(1)}°C / ${tempF.toFixed(1)}°F</span></div>
-      <div class="insp-kv"><span>Supply Voltage</span><span class="${cab.voltage < 4.75 ? "temp-hot" : "temp-ok"}">${cab.voltage.toFixed(2)} V</span></div>
-      <div class="insp-kv"><span>Est. Power Draw</span><span>${cab.powerW} W</span></div>
-      <div class="insp-kv"><span>Bit Error Rate</span><span>${esc(cab.ber)}</span></div>
-      <div class="insp-kv"><span>Card Firmware</span><span>${esc(cab.firmware)}</span></div>
+      <div class="insp-kv"><span>Temperature</span><span class="${tCls}">${tempStr}</span></div>
+      <div class="insp-kv"><span>Supply Voltage</span><span class="${vCls}">${hasV ? `${Number(cab.voltage).toFixed(2)} V` : "Not Reported"}</span></div>
+      <div class="insp-kv"><span>Est. Power Draw</span><span>${hasW ? `${cab.powerW} W` : "Not Reported"}</span></div>
+      <div class="insp-kv"><span>Bit Error Rate</span><span>${esc(cab.ber || "—")}</span></div>
+      <div class="insp-kv"><span>Card Firmware</span><span>${esc(cab.firmware || "—")}</span></div>
     `;
   }
 
@@ -771,94 +834,117 @@
     const outs = proc.outputs || [];
     const activeInCnt = ins.filter((i) => i.active).length;
     const activeOutCnt = outs.filter((o) => o.active).length;
-    valInputsSummary.textContent = `${activeInCnt} Active • ${ins.length - activeInCnt} Inactive`;
-    valOutputsSummary.textContent = `${activeOutCnt} Active • ${outs.length - activeOutCnt} Inactive`;
+    valInputsSummary.textContent = ins.length ? `${activeInCnt} Active • ${ins.length - activeInCnt} Inactive` : "Not Reported";
+    valOutputsSummary.textContent = outs.length ? `${activeOutCnt} Active • ${outs.length - activeOutCnt} Inactive` : "Not Reported";
 
-    inputsList.innerHTML = ins
-      .map(
-        (inp) => `
-        <div class="io-row ${inp.active ? "active" : "inactive"} ${inp.selected ? "selected-src" : ""}">
-          <div class="io-left">
-            <span class="io-name">${esc(inp.name)} ${inp.selected ? "• CURRENT" : ""}</span>
-            <span class="io-detail">${esc(inp.type)} • ${inp.active ? `${esc(inp.res)} @ ${esc(inp.hz)} (${esc(inp.depth)} ${esc(inp.hdr)})` : "No Video Signal"}</span>
-          </div>
-          <div class="io-right">
-            <span class="status-chip ${inp.active ? "on" : "off"}">${inp.active ? "ACTIVE" : "INACTIVE"}</span>
-            ${
-              !inp.selected
-                ? `<button class="btn" style="height:26px;font-size:11px;" data-select-input="${esc(inp.id)}">Select</button>`
-                : ""
-            }
-          </div>
-        </div>
-      `
-      )
-      .join("");
-
-    inputsList.querySelectorAll("[data-select-input]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const id = btn.getAttribute("data-select-input");
-        await Engine.selectInputSource(proc, id, addLog);
-        renderWorkbench();
-        toolkit.app.toast(`Switched active input source.`, "success", 2000);
-      });
-    });
-
-    outputsList.innerHTML = outs
-      .map((o) => {
-        const barCls = o.loadPct > 100 ? "over" : o.loadPct >= 85 ? "high" : "";
-        return `
-          <div class="io-row ${o.active ? "active" : "inactive"}">
+    if (!ins.length) {
+      inputsList.innerHTML = `<div class="fleet-empty">No video input connector status was returned by this processor. Check the <strong>Protocol Console</strong> for raw hardware replies.</div>`;
+    } else {
+      inputsList.innerHTML = ins
+        .map(
+          (inp) => `
+          <div class="io-row ${inp.active ? "active" : "inactive"} ${inp.selected ? "selected-src" : ""}">
             <div class="io-left">
-              <span class="io-name">${esc(o.name)}</span>
-              <span class="io-detail">${o.active ? `${o.cabinets} cabinet(s) • ${o.pixels.toLocaleString()} px (${o.loadPct}% of 650k max)` : "Unused / No Cabinets Linked"}</span>
+              <span class="io-name">${esc(inp.name)} ${inp.selected ? "• CURRENT" : ""}</span>
+              <span class="io-detail">${esc(inp.type)} • ${inp.active ? `${esc(inp.res)} @ ${esc(inp.hz)} (${esc(inp.depth)} ${esc(inp.hdr)})` : "No Video Signal"}</span>
             </div>
             <div class="io-right">
+              <span class="status-chip ${inp.active ? "on" : "off"}">${inp.active ? "ACTIVE" : "INACTIVE"}</span>
               ${
-                o.active
-                  ? `<div class="load-bar"><div class="load-bar-fill ${barCls}" style="width:${Math.min(100, o.loadPct)}%"></div></div>`
+                !inp.selected
+                  ? `<button class="btn" style="height:26px;font-size:11px;" data-select-input="${esc(inp.id)}">Select</button>`
                   : ""
               }
-              <span class="status-chip ${o.active ? "on" : "off"}">${o.active ? "ACTIVE" : "INACTIVE"}</span>
             </div>
           </div>
-        `;
-      })
-      .join("");
+        `
+        )
+        .join("");
+
+      inputsList.querySelectorAll("[data-select-input]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = btn.getAttribute("data-select-input");
+          await Engine.selectInputSource(proc, id, addLog);
+          renderWorkbench();
+          toolkit.app.toast(`Sent input switch command.`, "success", 2000);
+        });
+      });
+    }
+
+    if (!outs.length) {
+      outputsList.innerHTML = `<div class="fleet-empty">No Ethernet output port data was returned by this processor.</div>`;
+    } else {
+      outputsList.innerHTML = outs
+        .map((o) => {
+          const barCls = o.loadPct > 100 ? "over" : o.loadPct >= 85 ? "high" : "";
+          return `
+            <div class="io-row ${o.active ? "active" : "inactive"}">
+              <div class="io-left">
+                <span class="io-name">${esc(o.name)}</span>
+                <span class="io-detail">${o.active ? `${o.cabinets} cabinet(s) • ${o.pixels.toLocaleString()} px (${o.loadPct}% of 650k max)` : "Inactive / 0 Cabinets Read"}</span>
+              </div>
+              <div class="io-right">
+                ${
+                  o.active
+                    ? `<div class="load-bar"><div class="load-bar-fill ${barCls}" style="width:${Math.min(100, o.loadPct)}%"></div></div>`
+                    : ""
+                }
+                <span class="status-chip ${o.active ? "on" : "off"}">${o.active ? "ACTIVE" : "INACTIVE"}</span>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
   }
 
   function renderTelemetry(proc) {
-    const c = proc.chassis;
-    const totalW = (proc.cabinets || []).reduce((a, x) => a + (x.powerW || 0), 0);
+    const c = proc.chassis || {};
+    const cabPowers = (proc.cabinets || []).map((x) => x.powerW).filter((w) => w !== null && w !== undefined);
+    const totalW = cabPowers.length ? cabPowers.reduce((a, b) => a + b, 0) : null;
+    const fmtC = (v) => (v !== null && v !== undefined ? `${Number(v).toFixed(1)}°C / ${(Number(v) * 9 / 5 + 32).toFixed(0)}°F` : "Not Reported");
+    const fmtV = (v) => (v !== null && v !== undefined ? `${Number(v).toFixed(2)}V` : "—");
+
     chassisVitalsRow.innerHTML = `
-      <div class="chassis-chip"><span>Mainboard Temp</span><strong>${c.boardTempC.toFixed(1)}°C / ${(c.boardTempC * 9 / 5 + 32).toFixed(0)}°F</strong></div>
-      <div class="chassis-chip"><span>FPGA Temp</span><strong>${c.fpgaTempC.toFixed(1)}°C</strong></div>
-      <div class="chassis-chip"><span>+5V / +12V Rails</span><strong>${c.voltage5V.toFixed(2)}V / ${c.voltage12V.toFixed(2)}V</strong></div>
-      <div class="chassis-chip"><span>Cooling Fan</span><strong>${c.fanRpm} RPM</strong></div>
-      <div class="chassis-chip"><span>Wall Power Est.</span><strong>${(totalW / 1000).toFixed(2)} kW (${(totalW / 208).toFixed(1)}A @208V)</strong></div>
-      <div class="chassis-chip"><span>Redundancy</span><strong>${esc(c.redundancy)}</strong></div>
+      <div class="chassis-chip"><span>Mainboard Temp</span><strong>${fmtC(c.boardTempC)}</strong></div>
+      <div class="chassis-chip"><span>FPGA Temp</span><strong>${c.fpgaTempC !== null && c.fpgaTempC !== undefined ? `${Number(c.fpgaTempC).toFixed(1)}°C` : "Not Reported"}</strong></div>
+      <div class="chassis-chip"><span>+5V / +12V Rails</span><strong>${fmtV(c.voltage5V)} / ${fmtV(c.voltage12V)}</strong></div>
+      <div class="chassis-chip"><span>Cooling Fan</span><strong>${c.fanRpm !== null && c.fanRpm !== undefined ? `${c.fanRpm} RPM` : "Not Reported"}</strong></div>
+      <div class="chassis-chip"><span>Wall Power Est.</span><strong>${totalW !== null ? `${(totalW / 1000).toFixed(2)} kW (${(totalW / 208).toFixed(1)}A @208V)` : "Not Reported"}</strong></div>
+      <div class="chassis-chip"><span>Redundancy</span><strong>${esc(c.redundancy || "Not Reported")}</strong></div>
     `;
 
-    const alerts = (proc.cabinets || []).filter((x) => x.status !== "Healthy").length;
+    const cabs = proc.cabinets || [];
+    if (!cabs.length) {
+      valTelemetrySummary.textContent = "No Receiving Card Telemetry Read";
+      valTelemetrySummary.style.color = "#9aa2b1";
+      telemetryTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted);">No receiving card thermal or voltage readings were returned by this processor. Check the <strong>Protocol Console</strong> tab to see raw hardware responses.</td></tr>`;
+      return;
+    }
+
+    const alerts = cabs.filter((x) => x.status === "Alert" || x.status === "Warning").length;
     valTelemetrySummary.textContent = alerts
       ? `${alerts} Alert / Warning Cabinet(s)`
-      : `All ${proc.cabinets.length} Receiving Cards Healthy`;
+      : `${cabs.length} Receiving Card(s) Read`;
     valTelemetrySummary.style.color = alerts ? "#ffb000" : "#22e564";
 
-    telemetryTableBody.innerHTML = (proc.cabinets || [])
+    telemetryTableBody.innerHTML = cabs
       .map((cab) => {
-        const tCls = cab.tempC >= 58 ? "temp-hot" : cab.tempC >= 50 ? "temp-warn" : "temp-ok";
-        const vCls = cab.voltage < 4.75 || cab.voltage > 5.3 ? "temp-hot" : cab.voltage < 4.85 ? "temp-warn" : "temp-ok";
+        const hasT = cab.tempC !== null && cab.tempC !== undefined;
+        const hasV = cab.voltage !== null && cab.voltage !== undefined;
+        const hasW = cab.powerW !== null && cab.powerW !== undefined;
+        const tCls = !hasT ? "" : cab.tempC >= 58 ? "temp-hot" : cab.tempC >= 50 ? "temp-warn" : "temp-ok";
+        const vCls = !hasV ? "" : cab.voltage < 4.75 || cab.voltage > 5.3 ? "temp-hot" : cab.voltage < 4.85 ? "temp-warn" : "temp-ok";
         const stCls = cab.status === "Alert" ? "temp-hot" : cab.status === "Warning" ? "temp-warn" : "temp-ok";
         return `
           <tr>
             <td><strong>${esc(cab.id)}</strong></td>
             <td>C${cab.col + 1}, R${cab.row + 1}</td>
-            <td class="${tCls}">${cab.tempC.toFixed(1)}°C (${((cab.tempC * 9) / 5 + 32).toFixed(0)}°F)</td>
-            <td class="${vCls}">${cab.voltage.toFixed(2)} V</td>
-            <td>${cab.powerW} W</td>
-            <td>${esc(cab.ber)}</td>
-            <td class="${stCls}">${esc(cab.status)}</td>
+            <td class="${tCls}">${hasT ? `${Number(cab.tempC).toFixed(1)}°C (${((Number(cab.tempC) * 9) / 5 + 32).toFixed(0)}°F)` : "—"}</td>
+            <td class="${vCls}">${hasV ? `${Number(cab.voltage).toFixed(2)} V` : "—"}</td>
+            <td>${hasW ? `${cab.powerW} W` : "—"}</td>
+            <td>${esc(cab.ber || "—")}</td>
+            <td class="${stCls}">${esc(cab.status || "—")}</td>
           </tr>
         `;
       })
@@ -1268,12 +1354,12 @@
         y: ny,
         w: cabW,
         h: cabH,
-        tempC: 37.0,
-        voltage: 5.01,
-        powerW: Math.round(95 + (cabW * cabH) / 900),
-        ber: "0.00e0",
-        status: "Healthy",
-        firmware: "V4.8.2.0",
+        tempC: null,
+        voltage: null,
+        powerW: null,
+        ber: "",
+        status: "Unpolled",
+        firmware: "",
       };
       proc.cabinets.push(newCab);
       recalculateTopologyFromCabinets(proc);

@@ -1,7 +1,7 @@
 {
   "id": "novastar-diagnostics",
   "name": "NovaStar Diagnostics",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Discover and troubleshoot NovaStar LED processors (H-Series H2/H5/H9/H15/H20, VX, MCTRL, COEX MX): multi-screen presets & layers, modular slots, mapping, test patterns, board layouts, active/inactive I/O, brightness, Read/Send Hardware, and power/thermal telemetry with 4K JPG export.",
   "category": "LED & Video Systems",
   "author": "Formetco TSE",

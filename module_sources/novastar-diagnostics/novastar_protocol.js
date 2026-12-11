@@ -1,11 +1,15 @@
 /**
- * Formetco TSE — NovaStar Dual-Protocol Discovery, Diagnostics & Control Engine
+ * Formetco TSE — NovaStar Real-Hardware Multi-Protocol Diagnostics & Control Engine
  *
- * Supports:
- *  1) Classic NovaStar Mars / VX / MCTRL Binary Protocol (TCP 5200 / 15200, UDP 3800)
- *     - VX400, VX600, VX1000, VX4S, VX6S, VX16S, MCTRL660, MCTRL4K, MCTRL R5, NovaPro UHD Jr
- *  2) NovaStar COEX / VMP REST API (HTTP 8001)
- *     - MX40 Pro, MX30, MX20, MX2000 Pro, CX40 Pro, KU20
+ * ZERO-FAKE-DATA POLICY:
+ *   Live discovered/connected processors NEVER populate fabricated temperatures, voltages,
+ *   inputs, cabinets, presets, or serial numbers. Unreported hardware fields stay null / empty
+ *   until returned by the actual processor. Simulated data exists ONLY inside buildSimulatedFleet().
+ *
+ * Protocols:
+ *   1) NovaStar COEX / VMP REST API (HTTP :8001) — MX40 Pro, MX30, MX20, CX40 Pro, KU20
+ *   2) NovaStar Mars / VX / MCTRL Binary Protocol (TCP :5200 / :15200, UDP :3800)
+ *   3) NovaStar H-Series Splicers (UDP :6000 JSON + HTTP :80 / :8000 OpenAPI) — H2, H5, H9, H15, H20
  */
 window.NovaStarEngine = (function () {
   "use strict";
@@ -27,7 +31,20 @@ window.NovaStarEngine = (function () {
     0x6211: { model: "VX1000 / VX Pro", ethPorts: 10, series: "VX" },
   };
 
-  // Mars / VX Binary Test Pattern Codes (Controller reg 0x13000004: 06 <XX>)
+  const COEX_INPUT_TYPE_NAMES = {
+    0: "DVI",
+    1: "HDMI",
+    2: "DisplayPort",
+    3: "SDI",
+    4: "OPT Fiber",
+    5: "VGA",
+    6: "CVBS",
+    7: "HDMI 2.0",
+    8: "DP 1.2",
+    9: "12G-SDI",
+    10: "3G-SDI",
+  };
+
   const MARS_TEST_PATTERNS = {
     off: { modeByte: 0x03, patByte: 0x00, label: "Off (Live Signal)" },
     red: { modeByte: 0x06, patByte: 0x01, label: "Pure Red" },
@@ -43,7 +60,6 @@ window.NovaStarEngine = (function () {
     aging: { modeByte: 0x06, patByte: 0x0b, label: "Aging Cycle" },
   };
 
-  // COEX 12-bit Pattern Payload Map (PUT /api/v1/device/screen/controller/pattern/test)
   const COEX_TEST_PATTERNS = {
     off: { mode: 0, parameters: { red: 0, green: 0, blue: 0, gray: 0, gridWidth: 1, moveSpeed: 0 } },
     red: { mode: 1, parameters: { red: 4095, green: 0, blue: 0, gray: 4095, gridWidth: 1, moveSpeed: 0 } },
@@ -119,17 +135,13 @@ window.NovaStarEngine = (function () {
     return out;
   }
 
-  /**
-   * Build an exact NovaStar Mars/VX/MCTRL binary command frame with verified +0x5555 checksum.
-   * Header: 55 AA | ACK | Serial | Src | Dst | DevType | Port | CardLo CardHi | Op | Rsv | Reg(4 LE) | Len(2 LE) | Data... | SumLo SumHi
-   */
   function buildMarsFrame({
     src = 0xfe,
     dst = 0x00,
     deviceType = 0x00,
     port = 0x00,
     cardIndex = 0x0000,
-    op = 0x00, // 0x00 = Read, 0x01 = Write
+    op = 0x00,
     register = 0x00000002,
     readLen = 0,
     data = [],
@@ -141,7 +153,7 @@ window.NovaStarEngine = (function () {
     const frame = [
       0x55,
       0xaa,
-      0x00, // ACK
+      0x00,
       serial & 0xff,
       src & 0xff,
       dst & 0xff,
@@ -150,7 +162,7 @@ window.NovaStarEngine = (function () {
       cardIndex & 0xff,
       (cardIndex >>> 8) & 0xff,
       op & 0xff,
-      0x00, // Reserved
+      0x00,
       register & 0xff,
       (register >>> 8) & 0xff,
       (register >>> 16) & 0xff,
@@ -171,7 +183,7 @@ window.NovaStarEngine = (function () {
   function parseMarsResponse(hexStr) {
     const bytes = parseHexString(hexStr);
     if (bytes.length < 20 || bytes[0] !== 0xaa || bytes[1] !== 0x55) {
-      return { valid: false, bytes, ack: -1, data: [] };
+      return { valid: false, ok: false, bytes, ack: -1, data: [] };
     }
     const ack = bytes[2];
     const dataLen = bytes[16] | (bytes[17] << 8);
@@ -218,37 +230,128 @@ $out | ConvertTo-Json -Compress
     });
   }
 
-  // --- Board Layout Generator Helper ---
+  // --- Clean Empty Live Processor Shell (ZERO Fake Data) ---
 
-  function buildBoardTopology({ cols, rows, cabW, cabH, totalPorts, activePorts, routing = "row_snake_tl", seedTemp = 38 }) {
+  function createEmptyLiveProcessor({ id, ip, port, mac, protocol, protocolLabel, model, ethPorts = 0 }) {
+    return {
+      id,
+      ip,
+      port,
+      mac: mac || "",
+      protocol,
+      protocolLabel,
+      simulated: false,
+      model: model || "NovaStar Processor",
+      modelIdHex: "",
+      name: `${model || "NovaStar Processor"} (${ip})`,
+      serial: "",
+      firmware: "",
+      ethPortCount: ethPorts,
+      displayMode: null,
+      mappingEnabled: null,
+      testPattern: null,
+      brightnessPct: null,
+      maxNits: null,
+      gamma: null,
+      colorTemp: null,
+      chassis: {
+        boardTempC: null,
+        fpgaTempC: null,
+        voltage5V: null,
+        voltage12V: null,
+        fanRpm: null,
+        uptime: "",
+        redundancy: "",
+      },
+      inputs: [],
+      outputs: [],
+      cabinets: [],
+      layout: { cols: 0, rows: 0, cabW: 256, cabH: 256, routing: "custom", totalW: 0, totalH: 0 },
+      screens: [],
+      activeScreenId: 0,
+      presets: [],
+      slots: [],
+      lastReadSummary: "Connected — waiting for Read from Hardware",
+      readNotes: [],
+      dirty: false,
+    };
+  }
+
+  function rebuildOutputsFromCabinets(cabinets, totalPorts) {
+    const maxCabPort = cabinets.reduce((mx, c) => Math.max(mx, Number(c.port) || 0), 0);
+    const nPorts = Math.max(totalPorts || 0, maxCabPort);
+    const outs = [];
+    for (let p = 1; p <= nPorts; p++) {
+      const portCabs = cabinets.filter((c) => c.port === p);
+      const pixels = portCabs.reduce((acc, c) => acc + (c.w || 0) * (c.h || 0), 0);
+      outs.push({
+        port: p,
+        name: `Ethernet Port ${p}`,
+        type: "RJ45 1G",
+        active: portCabs.length > 0,
+        cabinets: portCabs.length,
+        pixels,
+        maxPixels: 650000,
+        loadPct: Math.round((pixels / 650000) * 100),
+        backupOf: null,
+      });
+    }
+    return outs;
+  }
+
+  function computeLayoutBounds(cabinets) {
+    if (!cabinets.length) {
+      return { cols: 0, rows: 0, cabW: 256, cabH: 256, routing: "hardware", totalW: 0, totalH: 0 };
+    }
+    const cabW = cabinets[0].w || 256;
+    const cabH = cabinets[0].h || 256;
+    let maxR = 0;
+    let maxB = 0;
+    let maxCol = 0;
+    let maxRow = 0;
+    cabinets.forEach((c) => {
+      maxR = Math.max(maxR, (c.x || 0) + (c.w || cabW));
+      maxB = Math.max(maxB, (c.y || 0) + (c.h || cabH));
+      maxCol = Math.max(maxCol, c.col || 0);
+      maxRow = Math.max(maxRow, c.row || 0);
+    });
+    return {
+      cols: maxCol + 1,
+      rows: maxRow + 1,
+      cabW,
+      cabH,
+      routing: "hardware",
+      totalW: maxR,
+      totalH: maxB,
+    };
+  }
+
+  // --- Board Layout Builder (used by Manual Layout Editor & Simulator) ---
+
+  function buildBoardTopology({ cols, rows, cabW, cabH, totalPorts, activePorts, routing = "row_snake_tl", seedTemp = null, withSimulatedSensors = false }) {
     const cabinets = [];
-    const nActive = Math.max(1, Math.min(totalPorts, activePorts));
+    const nActive = Math.max(1, Math.min(totalPorts || 10, activePorts || 1));
     const totalCabs = cols * rows;
     const cabsPerPort = Math.max(1, Math.ceil(totalCabs / nActive));
 
-    // Order grid cells according to routing pattern
     const orderedCells = [];
     if (routing === "col_snake_tl") {
       for (let c = 0; c < cols; c++) {
         for (let r = 0; r < rows; r++) {
-          const rr = c % 2 === 0 ? r : rows - 1 - r;
-          orderedCells.push({ col: c, row: rr });
+          orderedCells.push({ col: c, row: c % 2 === 0 ? r : rows - 1 - r });
         }
       }
     } else if (routing === "row_snake_bl") {
       for (let r = rows - 1; r >= 0; r--) {
         const idx = rows - 1 - r;
         for (let c = 0; c < cols; c++) {
-          const cc = idx % 2 === 0 ? c : cols - 1 - c;
-          orderedCells.push({ col: cc, row: r });
+          orderedCells.push({ col: idx % 2 === 0 ? c : cols - 1 - c, row: r });
         }
       }
     } else {
-      // row_snake_tl
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          const cc = r % 2 === 0 ? c : cols - 1 - c;
-          orderedCells.push({ col: cc, row: r });
+          orderedCells.push({ col: r % 2 === 0 ? c : cols - 1 - c, row: r });
         }
       }
     }
@@ -256,9 +359,17 @@ $out | ConvertTo-Json -Compress
     orderedCells.forEach((cell, idx) => {
       const port = Math.min(nActive, Math.floor(idx / cabsPerPort) + 1);
       const cardIndex = (idx % cabsPerPort) + 1;
-      const tempJitter = ((cell.col * 7 + cell.row * 11) % 9) * 0.9;
-      const tempC = Number((seedTemp + tempJitter).toFixed(1));
-      const voltage = Number((5.02 - ((idx % 5) * 0.02)).toFixed(2));
+      let tempC = null;
+      let voltage = null;
+      let powerW = null;
+      let status = "Unpolled";
+      if (withSimulatedSensors && seedTemp !== null) {
+        const tempJitter = ((cell.col * 7 + cell.row * 11) % 9) * 0.9;
+        tempC = Number((seedTemp + tempJitter).toFixed(1));
+        voltage = Number((5.02 - ((idx % 5) * 0.02)).toFixed(2));
+        powerW = Math.round(95 + (cabW * cabH) / 900);
+        status = tempC >= 58 ? "Warning" : "Healthy";
+      }
       cabinets.push({
         id: `P${port}-C${cardIndex}`,
         port,
@@ -271,30 +382,14 @@ $out | ConvertTo-Json -Compress
         h: cabH,
         tempC,
         voltage,
-        powerW: Math.round(95 + (cabW * cabH) / 900),
-        ber: "0.00e0",
-        status: tempC >= 58 ? "Warning" : "Healthy",
-        firmware: "V4.8.2.0",
+        powerW,
+        ber: withSimulatedSensors ? "0.00e0" : "",
+        status,
+        firmware: withSimulatedSensors ? "V4.8.2.0" : "",
       });
     });
 
-    const outputs = [];
-    for (let p = 1; p <= totalPorts; p++) {
-      const portCabs = cabinets.filter((c) => c.port === p);
-      const pixels = portCabs.reduce((acc, c) => acc + c.w * c.h, 0);
-      outputs.push({
-        port: p,
-        name: `Ethernet Port ${p}`,
-        type: "RJ45 1G",
-        active: portCabs.length > 0,
-        cabinets: portCabs.length,
-        pixels,
-        maxPixels: 650000,
-        loadPct: Math.round((pixels / 650000) * 100),
-        backupOf: null,
-      });
-    }
-
+    const outputs = rebuildOutputsFromCabinets(cabinets, totalPorts || nActive);
     return {
       layout: { cols, rows, cabW, cabH, routing, totalW: cols * cabW, totalH: rows * cabH },
       cabinets,
@@ -302,9 +397,64 @@ $out | ConvertTo-Json -Compress
     };
   }
 
-  /**
-   * Send a NovaStar H-Series JSON array command over UDP port 6000 (standard H2/H5/H9/H15/H20 central control).
-   */
+  // --- Low-Level Protocol Transports ---
+
+  async function sendMarsPacket(proc, frameBytes, label, logFn, timeoutMs = 1500) {
+    const hexTx = toHexBytes(frameBytes);
+    if (logFn) logFn("tx", `[${proc.ip}:${proc.port}] ${label}: ${hexTx}`);
+    if (proc.simulated) {
+      if (logFn) logFn("rx", `[SIM ${proc.ip}:${proc.port}] ACK OK (AA 55 00 ...)`);
+      return { ok: true, simulated: true, data: [], ack: 0 };
+    }
+    try {
+      const res = await toolkit.net.tcpSend({
+        host: proc.ip,
+        port: proc.port,
+        payload: hexTx,
+        encoding: "hex",
+        timeoutMs,
+        readBytes: 1024,
+      });
+      const parsed = parseMarsResponse(res.hex);
+      if (logFn) {
+        logFn(
+          parsed.ok ? "rx" : parsed.valid ? "info" : "err",
+          `[${proc.ip}:${proc.port}] ${label} RX (${res.receivedBytes}B, ACK=${parsed.ack}): ${toHexBytes(parsed.bytes) || "(no reply)"}`
+        );
+      }
+      return { ok: parsed.ok, valid: parsed.valid, ack: parsed.ack, data: parsed.data, rawHex: res.hex };
+    } catch (e) {
+      if (logFn) logFn("err", `[${proc.ip}:${proc.port}] ${label} ERR: ${e.message}`);
+      return { ok: false, valid: false, ack: -1, data: [], error: e.message };
+    }
+  }
+
+  async function sendCoexRequest(proc, method, endpoint, bodyObj, label, logFn) {
+    const url = `http://${proc.ip}:${proc.port}${endpoint}`;
+    if (logFn) logFn("tx", `[COEX] ${method} ${endpoint} ${bodyObj ? JSON.stringify(bodyObj) : ""}`);
+    if (proc.simulated) {
+      if (logFn) logFn("rx", `[SIM COEX] 200 OK {"code":0,"message":"Success"}`);
+      return { ok: true, simulated: true, data: null };
+    }
+    try {
+      const res = await toolkit.net.httpRequest({
+        url,
+        method,
+        headers: bodyObj ? { "Content-Type": "application/json" } : {},
+        body: bodyObj ? JSON.stringify(bodyObj) : undefined,
+        timeoutMs: 2500,
+      });
+      let parsed = null;
+      try { parsed = JSON.parse(res.body || "{}"); } catch {}
+      const ok = res.status >= 200 && res.status < 300 && (!parsed || parsed.code === undefined || parsed.code === 0);
+      if (logFn) logFn(ok ? "rx" : "info", `[COEX ${label}] HTTP ${res.status} ${(res.body || "").slice(0, 260)}`);
+      return { ok, status: res.status, data: parsed?.data !== undefined ? parsed.data : parsed, raw: parsed };
+    } catch (e) {
+      if (logFn) logFn("err", `[COEX ${label}] ERR: ${e.message}`);
+      return { ok: false, status: 0, data: null, error: e.message };
+    }
+  }
+
   async function sendHSeriesUdp(proc, cmdList, label, logFn) {
     const arr = Array.isArray(cmdList) ? cmdList : [cmdList];
     const jsonPayload = JSON.stringify(arr);
@@ -355,251 +505,7 @@ try {
     return { ok: parsed.ok, data: jsonData, rawText: parsed.text };
   }
 
-  /** Helper to create a default H-Series processor state object (live or simulated). */
-  function createHSeriesProcessor({ ip, port = 6000, mac = "", model = "NovaStar H9 Enhanced", simulated = false, name = "", serial = "", firmware = "V2.6.0.4" }) {
-    const s1 = buildBoardTopology({ cols: 12, rows: 4, cabW: 256, cabH: 256, totalPorts: 16, activePorts: 12, routing: "row_snake_tl", seedTemp: 38 });
-    if (s1.cabinets[28]) {
-      s1.cabinets[28].tempC = 56.4;
-      s1.cabinets[28].status = "Warning";
-    }
-    const s2 = buildBoardTopology({ cols: 16, rows: 1, cabW: 256, cabH: 256, totalPorts: 16, activePorts: 8, routing: "row_snake_tl", seedTemp: 35 });
-    const s3 = buildBoardTopology({ cols: 4, rows: 2, cabW: 256, cabH: 256, totalPorts: 8, activePorts: 4, routing: "col_snake_tl", seedTemp: 33 });
-
-    const screens = [
-      {
-        id: 0,
-        name: "Screen 1 — Main Arena Wall",
-        brightnessPct: 80,
-        displayMode: "normal",
-        mappingEnabled: false,
-        testPattern: "off",
-        activePresetId: 1,
-        ...s1,
-        layers: [
-          { id: 1, name: "Layer 1 (Main Program)", inputId: "in1_hdmi1", x: 0, y: 0, w: 3072, h: 1024, zOrder: 1, active: true },
-          { id: 2, name: "Layer 2 (Score Bug PIP)", inputId: "in2_sdi1", x: 2240, y: 640, w: 768, h: 320, zOrder: 2, active: true },
-        ],
-      },
-      {
-        id: 1,
-        name: "Screen 2 — East/West Ribbon Fascia",
-        brightnessPct: 75,
-        displayMode: "normal",
-        mappingEnabled: false,
-        testPattern: "off",
-        activePresetId: 2,
-        ...s2,
-        layers: [
-          { id: 1, name: "Layer 1 (Ribbon Graphics)", inputId: "in3_dp1", x: 0, y: 0, w: 4096, h: 256, zOrder: 1, active: true },
-        ],
-      },
-      {
-        id: 2,
-        name: "Screen 3 — Tunnel Entrance Wall",
-        brightnessPct: 70,
-        displayMode: "normal",
-        mappingEnabled: false,
-        testPattern: "off",
-        activePresetId: 1,
-        ...s3,
-        layers: [
-          { id: 1, name: "Layer 1 (Tunnel Feed)", inputId: "in1_hdmi2", x: 0, y: 0, w: 1024, h: 512, zOrder: 1, active: true },
-        ],
-      },
-    ];
-
-    const active = screens[0];
-    return {
-      id: simulated ? "sim_h9" : `hseries_${ip}_${port}`,
-      ip,
-      port,
-      mac,
-      protocol: "hseries",
-      protocolLabel: `H-Series UDP :${port}`,
-      simulated,
-      model,
-      modelIdHex: "H-SERIES",
-      name: name || `${model} (${ip})`,
-      serial: serial || "NS-H9E-504218",
-      firmware,
-      activeScreenId: 0,
-      screens,
-      presets: [
-        { id: 1, name: "Game Day Full" },
-        { id: 2, name: "Sponsor Split PIP" },
-        { id: 3, name: "Replay Quad" },
-        { id: 4, name: "Halftime Show" },
-        { id: 5, name: "Blackout Standby" },
-        { id: 6, name: "Emergency Alert" },
-      ],
-      slots: [
-        { slot: "CTRL", card: "H_Control Card", role: "System Control / Dual RJ45 / Genlock", tempC: 41.2, powerW: 24, status: "Healthy", activePorts: "LAN + Genlock" },
-        { slot: "IN-1", card: "H_4xHDMI 2.0 Input", role: "4× HDMI 2.0 4K60 Inputs", tempC: 44.5, powerW: 38, status: "Healthy", activePorts: "2 / 4 Active" },
-        { slot: "IN-2", card: "H_4x12G-SDI Input", role: "4× 12G-SDI Broadcast Inputs", tempC: 46.1, powerW: 42, status: "Healthy", activePorts: "2 / 4 Active" },
-        { slot: "IN-3", card: "H_2xDP 1.2 + 2xHDMI", role: "Media Server / Ribbon Inputs", tempC: 43.0, powerW: 35, status: "Healthy", activePorts: "1 / 4 Active" },
-        { slot: "OUT-1", card: "H_16xRJ45 + 2xOPT Sending", role: "LED Sending Card (Main Wall)", tempC: 47.8, powerW: 54, status: "Healthy", activePorts: "12 / 16 Active" },
-        { slot: "OUT-2", card: "H_16xRJ45 + 2xOPT Sending", role: "LED Sending Card (Ribbon + Tunnel)", tempC: 45.2, powerW: 48, status: "Healthy", activePorts: "12 / 16 Active" },
-        { slot: "PSU-1", card: "Redundant PSU #1 (450W)", role: "Primary AC 120/208V Power Module", tempC: 39.4, powerW: 124, status: "Healthy", activePorts: "12.04V • Online" },
-        { slot: "PSU-2", card: "Redundant PSU #2 (450W)", role: "Hot-Backup AC Power Module", tempC: 38.8, powerW: 117, status: "Healthy", activePorts: "12.02V • Online" },
-      ],
-      displayMode: active.displayMode,
-      mappingEnabled: active.mappingEnabled,
-      testPattern: active.testPattern,
-      brightnessPct: active.brightnessPct,
-      maxNits: 5000,
-      gamma: 2.8,
-      colorTemp: 6500,
-      chassis: {
-        boardTempC: 41.2,
-        fpgaTempC: 47.8,
-        voltage5V: 5.01,
-        voltage12V: 12.04,
-        fanRpm: 3450,
-        uptime: "42d 09h 18m",
-        redundancy: "Dual PSU Active (Load Sharing)",
-      },
-      inputs: [
-        { id: "in1_hdmi1", slot: 0, hInputId: 1, name: "Slot IN-1 • HDMI 2.0 #1 (Main Ross)", type: "HDMI 2.0", active: true, selected: true, res: "3840×2160", hz: "60 Hz", depth: "10-bit", hdr: "HDR10" },
-        { id: "in1_hdmi2", slot: 1, hInputId: 2, name: "Slot IN-1 • HDMI 2.0 #2 (Tunnel Media)", type: "HDMI 2.0", active: true, selected: false, res: "1920×1080", hz: "60 Hz", depth: "8-bit", hdr: "SDR" },
-        { id: "in1_hdmi3", slot: 2, hInputId: 3, name: "Slot IN-1 • HDMI 2.0 #3", type: "HDMI 2.0", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-        { id: "in1_hdmi4", slot: 3, hInputId: 4, name: "Slot IN-1 • HDMI 2.0 #4", type: "HDMI 2.0", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-        { id: "in2_sdi1", slot: 4, hInputId: 5, name: "Slot IN-2 • 12G-SDI #1 (Score Graphics)", type: "12G-SDI", active: true, selected: false, res: "3840×2160", hz: "59.94 Hz", depth: "10-bit", hdr: "SDR" },
-        { id: "in2_sdi2", slot: 5, hInputId: 6, name: "Slot IN-2 • 12G-SDI #2 (Replay Cam)", type: "12G-SDI", active: true, selected: false, res: "1920×1080", hz: "59.94 Hz", depth: "10-bit", hdr: "SDR" },
-        { id: "in2_sdi3", slot: 6, hInputId: 7, name: "Slot IN-2 • 12G-SDI #3", type: "12G-SDI", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-        { id: "in3_dp1", slot: 7, hInputId: 9, name: "Slot IN-3 • DP 1.2 #1 (Ribbon Dak)", type: "DisplayPort 1.2", active: true, selected: false, res: "4096×256", hz: "60 Hz", depth: "8-bit", hdr: "SDR" },
-        { id: "in3_dp2", slot: 8, hInputId: 10, name: "Slot IN-3 • DP 1.2 #2", type: "DisplayPort 1.2", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-      ],
-      layout: active.layout,
-      cabinets: active.cabinets,
-      outputs: active.outputs,
-      dirty: false,
-    };
-  }
-
-  /** Sync top-level proc properties from the currently selected H-Series screen. */
-  function selectHSeriesScreen(proc, screenId) {
-    if (!proc || proc.protocol !== "hseries" || !Array.isArray(proc.screens)) return null;
-    const prev = proc.screens.find((s) => s.id === proc.activeScreenId);
-    if (prev) {
-      prev.brightnessPct = proc.brightnessPct;
-      prev.displayMode = proc.displayMode;
-      prev.mappingEnabled = proc.mappingEnabled;
-      prev.testPattern = proc.testPattern;
-      prev.layout = proc.layout;
-      prev.cabinets = proc.cabinets;
-      prev.outputs = proc.outputs;
-    }
-    const next = proc.screens.find((s) => s.id === Number(screenId)) || proc.screens[0];
-    if (!next) return null;
-    proc.activeScreenId = next.id;
-    proc.brightnessPct = next.brightnessPct;
-    proc.displayMode = next.displayMode;
-    proc.mappingEnabled = next.mappingEnabled;
-    proc.testPattern = next.testPattern;
-    proc.layout = next.layout;
-    proc.cabinets = next.cabinets;
-    proc.outputs = next.outputs;
-    return next;
-  }
-
-  async function recallHSeriesPreset(proc, presetId, logFn) {
-    const screenId = proc.activeScreenId ?? 0;
-    const scr = (proc.screens || []).find((s) => s.id === screenId);
-    if (scr) scr.activePresetId = Number(presetId);
-    return sendHSeriesUdp(
-      proc,
-      [{ cmd: "W0201", deviceId: 0, screenId, presetId: Number(presetId) }],
-      `Recall Preset #${presetId} (Screen ${screenId + 1})`,
-      logFn
-    );
-  }
-
-  async function updateHSeriesLayer(proc, layerId, updates, logFn) {
-    const screenId = proc.activeScreenId ?? 0;
-    const scr = (proc.screens || []).find((s) => s.id === screenId);
-    if (!scr) return { ok: false };
-    const layer = (scr.layers || []).find((l) => l.id === Number(layerId));
-    if (!layer) return { ok: false };
-
-    Object.assign(layer, updates);
-    const cmds = [];
-    if (updates.inputId !== undefined) {
-      const inp = (proc.inputs || []).find((i) => i.id === updates.inputId);
-      cmds.push({
-        cmd: "W0506",
-        deviceId: 0,
-        screenId,
-        layerId: layer.id - 1,
-        inputId: inp?.hInputId ?? 1,
-      });
-    }
-    if (updates.x !== undefined || updates.y !== undefined || updates.w !== undefined || updates.h !== undefined) {
-      cmds.push({
-        cmd: "W0502",
-        deviceId: 0,
-        screenId,
-        layerId: layer.id - 1,
-        left: Number(layer.x),
-        top: Number(layer.y),
-        width: Number(layer.w),
-        height: Number(layer.h),
-      });
-    }
-    if (!cmds.length) return { ok: true };
-    return sendHSeriesUdp(proc, cmds, `Update Layer ${layer.id} (Screen ${screenId + 1})`, logFn);
-  }
-
-  async function addHSeriesLayer(proc, spec, logFn) {
-    const screenId = proc.activeScreenId ?? 0;
-    const scr = (proc.screens || []).find((s) => s.id === screenId);
-    if (!scr) return null;
-    const nextId = (scr.layers || []).reduce((mx, l) => Math.max(mx, l.id), 0) + 1;
-    const inp = (proc.inputs || []).find((i) => i.id === spec.inputId) || proc.inputs[0];
-    const layer = {
-      id: nextId,
-      name: spec.name || `Layer ${nextId}`,
-      inputId: inp?.id || "",
-      x: Number(spec.x) || 0,
-      y: Number(spec.y) || 0,
-      w: Number(spec.w) || 960,
-      h: Number(spec.h) || 540,
-      zOrder: nextId,
-      active: true,
-    };
-    scr.layers.push(layer);
-    await sendHSeriesUdp(
-      proc,
-      [{
-        cmd: "W0501",
-        deviceId: 0,
-        screenId,
-        layerId: layer.id - 1,
-        inputId: inp?.hInputId ?? 1,
-        left: layer.x,
-        top: layer.y,
-        width: layer.w,
-        height: layer.h,
-      }],
-      `Create Layer ${layer.id} on Screen ${screenId + 1}`,
-      logFn
-    );
-    return layer;
-  }
-
-  async function removeHSeriesLayer(proc, layerId, logFn) {
-    const screenId = proc.activeScreenId ?? 0;
-    const scr = (proc.screens || []).find((s) => s.id === screenId);
-    if (!scr) return { ok: false };
-    scr.layers = (scr.layers || []).filter((l) => l.id !== Number(layerId));
-    return sendHSeriesUdp(
-      proc,
-      [{ cmd: "W0504", deviceId: 0, screenId, layerId: Number(layerId) - 1 }],
-      `Close Layer ${layerId} on Screen ${screenId + 1}`,
-      logFn
-    );
-  }
-
-  // --- UDP 3800 Broadcast + Subnet TCP Scan for Live NovaStar Processors ---
+  // --- Discovery (UDP 3800 Broadcast + Subnet TCP Probe) ---
 
   async function udpBroadcastDiscover(localIp) {
     const bindLine = localIp
@@ -644,7 +550,7 @@ $found | ConvertTo-Json -Compress
     const ipCsv = ipList.map((ip) => `'${ip}'`).join(",");
     const ps = `
 $ips = @(${ipCsv})
-$ports = @(8001, 5200, 15200, 6000)
+$ports = @(8001, 5200, 15200, 8000, 6000)
 $entries = @()
 $tasks = New-Object System.Collections.Generic.List[System.Threading.Tasks.Task]
 foreach ($ip in $ips) {
@@ -692,245 +598,480 @@ $out | ConvertTo-Json -Depth 3 -Compress
     }
   }
 
-  /** Probe a specific candidate IP across H-Series (UDP 6000 / Web UI), COEX (:8001), and Mars/VX (:5200/:15200). */
+  /**
+   * Probe a live IP across COEX (:8001), Mars/VX (:5200/:15200), and H-Series (UDP :6000 / Web UI).
+   * Initializes ONLY real values returned by the processor — ZERO fake defaults!
+   */
   async function probeSingleProcessor(ip, knownPorts = null, knownMac = "", logFn = null, forcedProtocol = "auto") {
-    const ports = knownPorts && knownPorts.length ? knownPorts : [6000, 8001, 5200, 15200];
+    const ports = knownPorts && knownPorts.length ? knownPorts : [8001, 5200, 15200, 6000, 8000];
 
-    // 0. Try NovaStar H-Series (UDP 6000 Central Control + Web UI fingerprint)
-    if (forcedProtocol === "hseries" || (forcedProtocol === "auto" && (ports.includes(6000) || !knownPorts))) {
-      try {
-        const probeProc = { ip, port: 6000, protocol: "hseries", simulated: false };
-        const udpRes = await sendHSeriesUdp(probeProc, [{ cmd: "R0000", deviceId: 0 }], "H-Series Probe (UDP 6000)", logFn);
-        let httpIsHSeries = false;
-        let detectedModel = "NovaStar H-Series Splicer";
-        if (!udpRes.ok) {
-          try {
-            const web = await toolkit.net.httpRequest({ url: `http://${ip}/`, method: "GET", timeoutMs: 1200 });
-            const body = String(web.body || "");
-            if (/novastar|h_series|h-series|h2|h5|h9|h15|h20/i.test(body) && /splicer|novastar|open\s*api|h2|h5|h9|h15/i.test(body)) {
-              httpIsHSeries = true;
-              const mm = body.match(/\b(H20|H15|H9|H5|H2)(?:\s*Enhanced)?\b/i);
-              if (mm) detectedModel = `NovaStar ${mm[0].toUpperCase()}`;
-            }
-          } catch {}
-        } else {
-          const raw = String(udpRes.rawText || "");
-          const mm = raw.match(/\b(H20|H15|H9|H5|H2)(?:\s*Enhanced)?\b/i);
-          if (mm) detectedModel = `NovaStar ${mm[0].toUpperCase()}`;
-        }
-
-        if (udpRes.ok || httpIsHSeries || forcedProtocol === "hseries") {
-          const proc = createHSeriesProcessor({
-            ip,
-            port: 6000,
-            mac: knownMac || "",
-            model: detectedModel,
-            simulated: false,
-          });
-          if (logFn) logFn("rx", `Connected H-Series processor (${detectedModel}) at ${ip}:6000`);
-          await readFromHardware(proc, logFn);
-          return proc;
-        }
-      } catch {
-        // Fall through if auto
-      }
-      if (forcedProtocol === "hseries") return null;
-    }
-
-    // 1. Try COEX REST API on port 8001
+    // 1. COEX REST API (:8001)
     if (forcedProtocol === "coex" || (forcedProtocol === "auto" && ports.includes(8001))) {
-      try {
-        const resp = await toolkit.net.httpRequest({
-          url: `http://${ip}:8001/api/v1/device/hw`,
-          method: "GET",
-          timeoutMs: 1800,
+      const probe = { ip, port: 8001, protocol: "coex", simulated: false };
+      const hwRes = await sendCoexRequest(probe, "GET", "/api/v1/device/hw", null, "Probe /device/hw", logFn);
+      if (hwRes.ok && hwRes.data && typeof hwRes.data === "object") {
+        const d = hwRes.data;
+        const model = d.name || d.model || d.deviceName || "NovaStar COEX Processor";
+        const ethPorts = /mx40|cx40/i.test(model) ? 20 : /mx30/i.test(model) ? 10 : /ku20/i.test(model) ? 6 : 10;
+        const proc = createEmptyLiveProcessor({
+          id: `coex_${ip}`,
+          ip,
+          port: 8001,
+          mac: knownMac || d.mac || "",
+          protocol: "coex",
+          protocolLabel: "COEX REST :8001",
+          model,
+          ethPorts,
         });
-        if (resp.status >= 200 && resp.status < 300 && resp.body) {
-          const json = JSON.parse(resp.body);
-          const d = json.data || json;
-          const model = d.model || d.deviceName || "NovaStar COEX Processor";
-          const ethPorts = /mx40|cx40/i.test(model) ? 20 : /mx30/i.test(model) ? 10 : /ku20/i.test(model) ? 6 : 10;
-          const base = buildBoardTopology({ cols: 8, rows: 4, cabW: 256, cabH: 256, totalPorts: ethPorts, activePorts: Math.min(8, ethPorts) });
-          const proc = {
-            id: `coex_${ip}`,
-            ip,
-            port: 8001,
-            mac: knownMac || d.mac || "",
-            protocol: "coex",
-            protocolLabel: "COEX REST :8001",
-            simulated: false,
-            model,
-            name: d.alias || d.name || `${model} (${ip})`,
-            serial: d.sn || d.serialNumber || "—",
-            firmware: d.firmwareVersion || d.version || "COEX V1.5",
-            displayMode: "normal",
-            mappingEnabled: false,
-            testPattern: "off",
-            brightnessPct: 80,
-            maxNits: 1200,
-            gamma: 2.8,
-            colorTemp: 6500,
-            chassis: {
-              boardTempC: Number(d.temperature ?? 41.0),
-              fpgaTempC: Number(d.fpgaTemp ?? 46.0),
-              voltage5V: 5.01,
-              voltage12V: 12.04,
-              fanRpm: Number(d.fanSpeed ?? 2900),
-              uptime: d.uptime || "Live",
-              redundancy: "Primary",
-            },
-            inputs: [
-              { id: "hdmi1", name: "HDMI 2.0 - 1", type: "HDMI 2.0", active: true, selected: true, res: "3840×2160", hz: "60 Hz", depth: "10-bit", hdr: "SDR" },
-              { id: "hdmi2", name: "HDMI 2.0 - 2", type: "HDMI 2.0", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-              { id: "dp1", name: "DP 1.2 - 1", type: "DisplayPort 1.2", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-              { id: "sdi1", name: "12G-SDI - 1", type: "12G-SDI", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-            ],
-            ...base,
-            dirty: false,
-          };
-          if (logFn) logFn("rx", `COEX :8001 identified ${model} at ${ip}`);
-          await readFromHardware(proc, logFn);
-          return proc;
-        }
-      } catch {
-        // Not COEX — fall through to Mars binary check
+        proc.name = d.customName ? `${d.customName} (${model})` : `${model} (${ip})`;
+        proc.serial = d.sn || d.productSn || d.serialNumber || "";
+        proc.firmware = d.swVersion || d.firmwareVersion || d.hwVersion || "";
+        proc.modelIdHex = d.modelID !== undefined ? String(d.modelID) : "";
+        await readFromHardware(proc, logFn);
+        return proc;
+      }
+      if (forcedProtocol === "coex") return null;
+    }
+
+    // 2. Classic Mars / VX / MCTRL Binary Protocol (:5200 / :15200)
+    const binPorts =
+      forcedProtocol === "mars"
+        ? [5200]
+        : forcedProtocol === "mars15200"
+        ? [15200]
+        : [5200, 15200].filter((p) => ports.includes(p));
+
+    for (const port of binPorts) {
+      const probe = { ip, port, protocol: "mars", simulated: false };
+      const hsFrame = buildMarsFrame({ src: 0xfe, dst: 0x00, deviceType: 0x00, op: 0x00, register: 0x00000002, readLen: 2 });
+      const hsRes = await sendMarsPacket(probe, hsFrame, "Handshake (Model ID 0x00000002)", logFn, 1400);
+      if (hsRes.valid) {
+        const modelId = hsRes.data.length >= 2 ? (hsRes.data[0] | (hsRes.data[1] << 8)) : 0;
+        const info = MODEL_ID_MAP[modelId] || {
+          model: modelId
+            ? `NovaStar Processor (ID 0x${modelId.toString(16).toUpperCase().padStart(4, "0")})`
+            : port === 15200
+            ? "NovaStar VX Pro"
+            : "NovaStar Mars/VX",
+          ethPorts: 10,
+        };
+        const proc = createEmptyLiveProcessor({
+          id: `mars_${ip}_${port}`,
+          ip,
+          port,
+          mac: knownMac || "",
+          protocol: "mars",
+          protocolLabel: `Mars/VX Binary :${port}`,
+          model: info.model,
+          ethPorts: info.ethPorts,
+        });
+        proc.modelIdHex = modelId ? `0x${modelId.toString(16).toUpperCase().padStart(4, "0")}` : "";
+        await readFromHardware(proc, logFn);
+        return proc;
+      }
+    }
+    if (forcedProtocol === "mars" || forcedProtocol === "mars15200") return null;
+
+    // 3. NovaStar H-Series (UDP :6000 + Web UI / OpenAPI :80 / :8000)
+    if (forcedProtocol === "hseries" || (forcedProtocol === "auto" && (ports.includes(6000) || ports.includes(8000) || !knownPorts))) {
+      const probe = { ip, port: 6000, protocol: "hseries", simulated: false };
+      const udpRes = await sendHSeriesUdp(probe, [{ cmd: "R0000", deviceId: 0 }], "H-Series Probe (UDP 6000)", logFn);
+      let webMatched = false;
+      let detectedModel = "NovaStar H-Series";
+
+      if (udpRes.ok && udpRes.rawText) {
+        const mm = udpRes.rawText.match(/\b(H20|H15|H9|H5|H2)(?:\s*Enhanced)?\b/i);
+        if (mm) detectedModel = `NovaStar ${mm[0].toUpperCase()}`;
+      } else {
+        try {
+          const web = await toolkit.net.httpRequest({ url: `http://${ip}/`, method: "GET", timeoutMs: 1300 });
+          const body = String(web.body || "");
+          if (/novastar/i.test(body) && /h_series|h-series|splicer|\b(H20|H15|H9|H5|H2)\b/i.test(body)) {
+            webMatched = true;
+            const mm = body.match(/\b(H20|H15|H9|H5|H2)(?:\s*Enhanced)?\b/i);
+            if (mm) detectedModel = `NovaStar ${mm[0].toUpperCase()}`;
+            if (logFn) logFn("rx", `[H-Series HTTP ${ip}] Detected ${detectedModel} Web UI`);
+          }
+        } catch {}
+      }
+
+      if (udpRes.ok || webMatched) {
+        const proc = createEmptyLiveProcessor({
+          id: `hseries_${ip}_6000`,
+          ip,
+          port: 6000,
+          mac: knownMac || "",
+          protocol: "hseries",
+          protocolLabel: "H-Series UDP :6000",
+          model: detectedModel,
+        });
+        await readFromHardware(proc, logFn);
+        return proc;
       }
     }
 
-    // 2. Try Classic NovaStar Mars/VX Binary Protocol on port 5200 or 15200
-    const binPorts = forcedProtocol === "mars"
-      ? [5200]
-      : forcedProtocol === "mars15200"
-      ? [15200]
-      : [5200, 15200].filter((p) => ports.includes(p));
-    for (const port of binPorts) {
-      try {
-        const hsFrame = buildMarsFrame({ src: 0xfe, dst: 0x00, deviceType: 0x00, op: 0x00, register: 0x00000002, readLen: 2 });
-        const hexTx = toHexBytes(hsFrame);
-        if (logFn) logFn("tx", `[${ip}:${port}] Handshake: ${hexTx}`);
-        const tcpRes = await toolkit.net.tcpSend({
-          host: ip,
-          port,
-          payload: hexTx,
-          encoding: "hex",
-          timeoutMs: 1400,
-          readBytes: 256,
-        });
-        const parsed = parseMarsResponse(tcpRes.hex);
-        if (parsed.valid || tcpRes.receivedBytes > 0) {
-          if (logFn) logFn("rx", `[${ip}:${port}] Reply (${tcpRes.receivedBytes}B): ${toHexBytes(parsed.bytes)}`);
-          const modelId = parsed.data.length >= 2 ? (parsed.data[0] | (parsed.data[1] << 8)) : 0;
-          const info = MODEL_ID_MAP[modelId] || {
-            model: port === 15200 ? "NovaStar VX Pro Processor" : "NovaStar VX / MCTRL Processor",
-            ethPorts: 10,
-            series: "VX",
-          };
-          const base = buildBoardTopology({
-            cols: 8,
-            rows: 4,
-            cabW: 256,
-            cabH: 256,
-            totalPorts: info.ethPorts,
-            activePorts: Math.min(8, info.ethPorts),
-          });
-          const proc = {
-            id: `mars_${ip}_${port}`,
-            ip,
-            port,
-            mac: knownMac || "",
-            protocol: "mars",
-            protocolLabel: `Mars/VX Binary :${port}`,
-            simulated: false,
-            model: info.model,
-            modelIdHex: modelId ? `0x${modelId.toString(16).toUpperCase().padStart(4, "0")}` : "—",
-            name: `${info.model} (${ip})`,
-            serial: modelId ? `ID-${modelId.toString(16).toUpperCase()}` : "Live Unit",
-            firmware: "Live Firmware",
-            displayMode: "normal",
-            mappingEnabled: false,
-            testPattern: "off",
-            brightnessPct: 80,
-            maxNits: 1200,
-            gamma: 2.8,
-            colorTemp: 6500,
-            chassis: {
-              boardTempC: 40.0,
-              fpgaTempC: 45.5,
-              voltage5V: 5.0,
-              voltage12V: 12.02,
-              fanRpm: 2700,
-              uptime: "Online",
-              redundancy: "Primary",
-            },
-            inputs: [
-              { id: "hdmi1", slot: 0, name: "HDMI 1", type: "HDMI 1.4", active: true, selected: true, res: "1920×1080", hz: "60 Hz", depth: "8-bit", hdr: "SDR" },
-              { id: "hdmi2", slot: 1, name: "HDMI 2", type: "HDMI 1.4", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-              { id: "dvi1", slot: 2, name: "DVI 1", type: "Single-Link DVI", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-              { id: "sdi1", slot: 3, name: "3G-SDI", type: "3G-SDI", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-              { id: "opt1", slot: 4, name: "OPT 1 (Fiber)", type: "10G Optical", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-            ],
-            ...base,
-            dirty: false,
-          };
-          await readFromHardware(proc, logFn);
-          return proc;
-        }
-      } catch {
-        // Port did not speak NovaStar binary
-      }
-    }
     return null;
   }
 
-  // --- Low-Level Protocol Dispatch Helpers ---
+  // --- REAL Hardware Readers (NO Fake Data Fallback!) ---
 
-  async function sendMarsPacket(proc, frameBytes, label, logFn) {
-    const hexTx = toHexBytes(frameBytes);
-    if (logFn) logFn("tx", `[${proc.ip}:${proc.port}] ${label}: ${hexTx}`);
-    if (proc.simulated) {
-      if (logFn) logFn("rx", `[SIM ${proc.ip}:${proc.port}] ACK OK (AA 55 00 ...)`);
-      return { ok: true, simulated: true, data: [] };
+  async function readCoexHardware(proc, logFn) {
+    const notes = [];
+    const [hw, inputsRes, screenRes, stateRes, cabRes, cabBaseRes, cabMonRes] = await Promise.all([
+      sendCoexRequest(proc, "GET", "/api/v1/device/hw", null, "HW", logFn),
+      sendCoexRequest(proc, "GET", "/api/v1/device/input/sources", null, "Inputs", logFn),
+      sendCoexRequest(proc, "GET", "/api/v1/screen", null, "Screen", logFn),
+      sendCoexRequest(proc, "GET", "/api/v1/screen/output/display/state", null, "DisplayState", logFn),
+      sendCoexRequest(proc, "GET", "/api/v1/device/cabinet", null, "Cabinets", logFn),
+      sendCoexRequest(proc, "GET", "/api/v1/device/cabinet/baseinfo", null, "CabinetBase", logFn),
+      sendCoexRequest(proc, "GET", "/api/v1/device/cabinet/monitor", null, "CabinetMonitor", logFn),
+    ]);
+
+    if (hw.ok && hw.data && typeof hw.data === "object") {
+      const d = hw.data;
+      if (d.name || d.model) proc.model = d.name || d.model;
+      if (d.customName) proc.name = `${d.customName} (${proc.model})`;
+      if (d.sn || d.productSn) proc.serial = d.sn || d.productSn;
+      if (d.swVersion || d.firmwareVersion) proc.firmware = d.swVersion || d.firmwareVersion;
+      if (d.mac) proc.mac = d.mac;
+      if (d.temperature !== undefined && d.temperature !== null) proc.chassis.boardTempC = Number(d.temperature);
+      if (d.fpgaTemp !== undefined && d.fpgaTemp !== null) proc.chassis.fpgaTempC = Number(d.fpgaTemp);
+      if (d.fanSpeed !== undefined && d.fanSpeed !== null) proc.chassis.fanRpm = Number(d.fanSpeed);
+      if (d.uptime) proc.chassis.uptime = String(d.uptime);
+      notes.push("HW info read");
     }
-    const res = await toolkit.net.tcpSend({
-      host: proc.ip,
-      port: proc.port,
-      payload: hexTx,
-      encoding: "hex",
-      timeoutMs: 1800,
-      readBytes: 512,
-    });
-    const parsed = parseMarsResponse(res.hex);
-    if (logFn) {
-      logFn(
-        parsed.valid ? "rx" : "info",
-        `[${proc.ip}:${proc.port}] ${label} RX (${res.receivedBytes}B): ${toHexBytes(parsed.bytes) || "(no payload)"}`
+
+    if (stateRes.ok && stateRes.data !== null && stateRes.data !== undefined) {
+      const st = stateRes.data;
+      const modeVal = typeof st === "object" ? (st.displayMode ?? st.value ?? st.mode) : st;
+      if (modeVal === 0) proc.displayMode = "normal";
+      else if (modeVal === 1) proc.displayMode = "blackout";
+      else if (modeVal === 2) proc.displayMode = "freeze";
+      if (typeof st === "object" && st.ratio !== undefined) {
+        proc.brightnessPct = Math.round(Number(st.ratio) * 100);
+      }
+    }
+
+    if (screenRes.ok && screenRes.data) {
+      const scrList = Array.isArray(screenRes.data) ? screenRes.data : [screenRes.data];
+      const s0 = scrList[0];
+      if (s0 && typeof s0 === "object") {
+        if (s0.brightness !== undefined) proc.brightnessPct = Math.round(Number(s0.brightness) <= 1 ? Number(s0.brightness) * 100 : Number(s0.brightness));
+        if (s0.ratio !== undefined) proc.brightnessPct = Math.round(Number(s0.ratio) * 100);
+        if (s0.width && s0.height) {
+          proc.layout.totalW = Number(s0.width);
+          proc.layout.totalH = Number(s0.height);
+        }
+        notes.push("Screen config read");
+      }
+    }
+
+    if (inputsRes.ok && inputsRes.data) {
+      const list = Array.isArray(inputsRes.data) ? inputsRes.data : (inputsRes.data.list || inputsRes.data.sources || []);
+      if (Array.isArray(list)) {
+        proc.inputs = list.map((s, idx) => {
+          const typeName = typeof s.type === "number" ? (COEX_INPUT_TYPE_NAMES[s.type] || `Type ${s.type}`) : (s.typeName || s.type || "Video");
+          const w = Number(s.width || s.resolution?.width || 0);
+          const h = Number(s.height || s.resolution?.height || 0);
+          const hz = s.refreshRate || s.frameRate || s.resolution?.refreshRate || null;
+          const active = Boolean(s.hasSignal ?? s.connected ?? s.active ?? (w > 0 && h > 0));
+          return {
+            id: String(s.id ?? idx),
+            coexId: s.id,
+            groupId: s.groupId ?? 0,
+            name: s.name || s.sourceName || s.interfaceName || `${typeName} ${idx + 1}`,
+            type: typeName,
+            active,
+            selected: Boolean(s.selected ?? s.isCurrent ?? false),
+            res: w > 0 && h > 0 ? `${w}×${h}` : active ? "Signal Locked" : "No Signal",
+            hz: hz ? `${hz} Hz` : "—",
+            depth: s.bitDepth ? `${s.bitDepth}-bit` : "—",
+            hdr: s.hdrType || "—",
+          };
+        });
+        notes.push(`${proc.inputs.length} input(s) read`);
+      }
+    }
+
+    // Merge real cabinet topology + monitor data
+    const rawCabs = (cabRes.ok && Array.isArray(cabRes.data) ? cabRes.data : null)
+      || (cabBaseRes.ok && Array.isArray(cabBaseRes.data) ? cabBaseRes.data : null)
+      || [];
+    const monList = cabMonRes.ok && Array.isArray(cabMonRes.data) ? cabMonRes.data : [];
+    const monById = new Map(monList.map((m) => [String(m.id ?? m.cabinetId ?? ""), m]));
+
+    if (rawCabs.length) {
+      proc.cabinets = rawCabs.map((c, idx) => {
+        const mon = monById.get(String(c.id ?? "")) || {};
+        const port = Number(c.port ?? c.ethernetPortIndex ?? c.portIndex ?? 0) + 1;
+        const cardIndex = Number(c.index ?? c.cardIndex ?? idx) + 1;
+        const w = Number(c.width ?? c.cabinetWidth ?? 256);
+        const h = Number(c.height ?? c.cabinetHeight ?? 256);
+        const x = Number(c.x ?? c.left ?? 0);
+        const y = Number(c.y ?? c.top ?? 0);
+        const tempRaw = mon.temperature ?? c.temperature ?? null;
+        const voltRaw = mon.voltage ?? c.voltage ?? null;
+        const tempC = tempRaw !== null && tempRaw !== undefined ? Number(tempRaw) : null;
+        const voltage = voltRaw !== null && voltRaw !== undefined ? Number(voltRaw) : null;
+        const status =
+          (tempC !== null && tempC >= 60) || (voltage !== null && voltage < 4.75)
+            ? "Alert"
+            : tempC !== null && tempC >= 52
+            ? "Warning"
+            : tempC !== null || voltage !== null
+            ? "Healthy"
+            : "Online";
+        return {
+          id: String(c.id || `P${port}-C${cardIndex}`),
+          port,
+          cardIndex,
+          col: Math.max(0, Math.round(x / Math.max(1, w))),
+          row: Math.max(0, Math.round(y / Math.max(1, h))),
+          x,
+          y,
+          w,
+          h,
+          tempC,
+          voltage,
+          powerW: mon.power !== undefined ? Number(mon.power) : (c.power !== undefined ? Number(c.power) : null),
+          ber: mon.ber !== undefined ? String(mon.ber) : (c.ber !== undefined ? String(c.ber) : ""),
+          status,
+          firmware: c.userVer || c.firmware || "",
+          macAddr: c.macAddr || "",
+        };
+      });
+      proc.layout = computeLayoutBounds(proc.cabinets);
+      proc.outputs = rebuildOutputsFromCabinets(proc.cabinets, proc.ethPortCount);
+      notes.push(`${proc.cabinets.length} cabinet(s) read`);
+    } else if (proc.ethPortCount > 0) {
+      proc.outputs = rebuildOutputsFromCabinets([], proc.ethPortCount);
+    }
+
+    proc.readNotes = notes;
+    proc.lastReadSummary = notes.length ? `Live COEX read: ${notes.join(" • ")}` : "Connected to COEX :8001 — check Protocol Console for raw replies";
+  }
+
+  async function readMarsHardware(proc, logFn) {
+    const notes = [];
+
+    // 1. Firmware Version (0x00000004, 4 bytes)
+    const fwFrame = buildMarsFrame({ src: 0xfe, dst: 0x00, deviceType: 0x00, op: 0x00, register: 0x00000004, readLen: 4 });
+    const fwRes = await sendMarsPacket(proc, fwFrame, "Read Firmware (0x00000004)", logFn, 1100);
+    if (fwRes.ok && fwRes.data.length >= 4) {
+      proc.firmware = `V${fwRes.data[0]}.${fwRes.data[1]}.${fwRes.data[2]}.${fwRes.data[3]}`;
+      notes.push(`FW ${proc.firmware}`);
+    }
+
+    // 2. Display Mode / Test Pattern (0x13000004, 2 bytes)
+    const dmFrame = buildMarsFrame({ src: 0xfe, dst: 0x00, deviceType: 0x00, op: 0x00, register: 0x13000004, readLen: 2 });
+    const dmRes = await sendMarsPacket(proc, dmFrame, "Read Display Mode (0x13000004)", logFn, 1100);
+    if (dmRes.ok && dmRes.data.length >= 1) {
+      const m = dmRes.data[0];
+      if (m === 0x03) { proc.displayMode = "normal"; proc.testPattern = "off"; }
+      else if (m === 0x04) { proc.displayMode = "freeze"; proc.testPattern = "off"; }
+      else if (m === 0x05) { proc.displayMode = "blackout"; proc.testPattern = "off"; }
+      else if (m === 0x06) {
+        proc.displayMode = "normal";
+        const patByte = dmRes.data[1] ?? 0;
+        const foundPat = Object.entries(MARS_TEST_PATTERNS).find(([, v]) => v.modeByte === 0x06 && v.patByte === patByte);
+        proc.testPattern = foundPat ? foundPat[0] : "red";
+      }
+      notes.push(`Mode ${proc.displayMode || "read"}`);
+    }
+
+    // 3. Real Brightness Read (try Receiving Card Port 1 Card 1 0x02000001, then Controller 0x02000001)
+    let brRead = false;
+    const brRc = await sendMarsPacket(
+      proc,
+      buildMarsFrame({ src: 0xfe, dst: 0x00, deviceType: 0x01, port: 0x00, cardIndex: 0x0000, op: 0x00, register: 0x02000001, readLen: 1 }),
+      "Read Brightness RC (0x02000001)",
+      logFn,
+      1000
+    );
+    if (brRc.ok && brRc.data.length >= 1) {
+      proc.brightnessPct = Math.round((brRc.data[0] / 255) * 100);
+      brRead = true;
+    } else {
+      const brCtrl = await sendMarsPacket(
+        proc,
+        buildMarsFrame({ src: 0xfe, dst: 0x00, deviceType: 0x00, op: 0x00, register: 0x02000001, readLen: 1 }),
+        "Read Brightness Ctrl (0x02000001)",
+        logFn,
+        1000
       );
+      if (brCtrl.ok && brCtrl.data.length >= 1) {
+        proc.brightnessPct = Math.round((brCtrl.data[0] / 255) * 100);
+        brRead = true;
+      }
     }
-    return { ok: parsed.valid ? parsed.ok : res.receivedBytes > 0, data: parsed.data, rawHex: res.hex };
+    if (brRead) notes.push(`Brightness ${proc.brightnessPct}%`);
+
+    // 4. Probe Real Connected Receiving Cards per Ethernet Port (0x0A000000 monitoring + 0x00000002 card ID)
+    const maxPorts = Math.min(proc.ethPortCount || 10, 16);
+    const foundCabinets = [];
+    for (let p = 0; p < maxPorts; p++) {
+      // Probe cards 0..15 on port p; stop on first non-responding card on that port
+      for (let c = 0; c < 16; c++) {
+        const monRes = await sendMarsPacket(
+          proc,
+          buildMarsFrame({
+            src: 0xfc,
+            dst: 0x00,
+            deviceType: 0x01,
+            port: p,
+            cardIndex: c,
+            op: 0x00,
+            register: 0x0a000000,
+            readLen: 16,
+          }),
+          `Probe P${p + 1}-C${c + 1} Monitor (0x0A000000)`,
+          logFn,
+          650
+        );
+        if (!monRes.ok || !monRes.data.length) break;
+
+        // Check for all-zero / unpopulated card reply
+        const hasNonZero = monRes.data.some((b) => b !== 0 && b !== 0xff);
+        if (!hasNonZero) break;
+
+        // Decode real temperature & voltage if within sane hardware bounds
+        const rawT = monRes.data[0];
+        const rawV = monRes.data[1];
+        const tempC = rawT >= 10 && rawT <= 200 ? Number((rawT * 0.5).toFixed(1)) : null;
+        const voltage = rawV >= 25 && rawV <= 75 ? Number((rawV * 0.1).toFixed(2)) : null;
+
+        foundCabinets.push({
+          id: `P${p + 1}-C${c + 1}`,
+          port: p + 1,
+          cardIndex: c + 1,
+          col: c,
+          row: p,
+          x: c * 256,
+          y: p * 256,
+          w: 256,
+          h: 256,
+          tempC,
+          voltage,
+          powerW: null,
+          ber: "",
+          status:
+            (tempC !== null && tempC >= 60) || (voltage !== null && voltage < 4.75)
+              ? "Alert"
+              : tempC !== null && tempC >= 52
+              ? "Warning"
+              : "Online",
+          firmware: "",
+        });
+      }
+    }
+
+    if (foundCabinets.length) {
+      proc.cabinets = foundCabinets;
+      proc.layout = computeLayoutBounds(foundCabinets);
+      const validTemps = foundCabinets.map((x) => x.tempC).filter((t) => t !== null);
+      if (validTemps.length) proc.chassis.boardTempC = validTemps[0];
+      notes.push(`${foundCabinets.length} receiving card(s) responded`);
+    } else {
+      proc.cabinets = [];
+      proc.layout = { cols: 0, rows: 0, cabW: 256, cabH: 256, routing: "hardware", totalW: 0, totalH: 0 };
+      notes.push("0 receiving cards replied on 0x0A000000 (model may restrict card pass-through over TCP 5200)");
+    }
+
+    proc.outputs = rebuildOutputsFromCabinets(proc.cabinets, proc.ethPortCount || maxPorts);
+    proc.readNotes = notes;
+    proc.lastReadSummary = `Live Mars/VX read: ${notes.join(" • ")}`;
   }
 
-  async function sendCoexRequest(proc, method, endpoint, bodyObj, label, logFn) {
-    const url = `http://${proc.ip}:${proc.port}${endpoint}`;
-    if (logFn) logFn("tx", `[COEX] ${method} ${endpoint} ${bodyObj ? JSON.stringify(bodyObj) : ""}`);
+  async function readHSeriesHardware(proc, logFn) {
+    const notes = [];
+    const screenId = proc.activeScreenId ?? 0;
+
+    // 1. Query H-Series over UDP 6000 JSON protocol
+    const devRes = await sendHSeriesUdp(proc, [{ cmd: "R0000", deviceId: 0 }], "Read Device Info (R0000)", logFn);
+    if (devRes.ok && devRes.data) {
+      const d = Array.isArray(devRes.data) ? devRes.data[0] : devRes.data;
+      if (d && typeof d === "object") {
+        if (d.model || d.deviceName) proc.model = String(d.model || d.deviceName);
+        if (d.sn || d.serial) proc.serial = String(d.sn || d.serial);
+        if (d.version || d.firmware) proc.firmware = String(d.version || d.firmware);
+        if (d.temperature !== undefined) proc.chassis.boardTempC = Number(d.temperature);
+        notes.push("UDP R0000 read");
+      }
+    }
+
+    const brRes = await sendHSeriesUdp(proc, [{ cmd: "R0601", deviceId: 0, screenId }], "Read Screen Status (R0601)", logFn);
+    if (brRes.ok && brRes.data) {
+      const d = Array.isArray(brRes.data) ? brRes.data[0] : brRes.data;
+      if (d && typeof d === "object") {
+        if (d.brightness !== undefined) proc.brightnessPct = Number(d.brightness);
+        if (d.ftb !== undefined) proc.displayMode = d.ftb ? "blackout" : "normal";
+        if (d.freeze) proc.displayMode = "freeze";
+        notes.push("UDP R0601 read");
+      }
+    }
+
+    // 2. Also probe standard H-Series HTTP REST endpoints (if open without OpenAPI key on port 80 / 8000)
+    for (const httpPort of [80, 8000]) {
+      try {
+        const res = await toolkit.net.httpRequest({
+          url: `http://${proc.ip}:${httpPort}/api/v1/device/info`,
+          method: "GET",
+          timeoutMs: 1200,
+        });
+        if (res.status === 200 && res.body && res.body.trim().startsWith("{")) {
+          const j = JSON.parse(res.body);
+          const d = j.data || j;
+          if (d.model || d.name) proc.model = String(d.model || d.name);
+          if (d.sn) proc.serial = String(d.sn);
+          if (d.version || d.swVersion) proc.firmware = String(d.version || d.swVersion);
+          if (logFn) logFn("rx", `[H-Series HTTP :${httpPort}] /api/v1/device/info: ${res.body.slice(0, 220)}`);
+          notes.push(`HTTP :${httpPort} info read`);
+          break;
+        }
+      } catch {}
+    }
+
+    if (!notes.length) {
+      notes.push("No read payload returned — H-Series read queries require OpenAPI or UDP 6000 enabled in Web UI (check Protocol Console)");
+    }
+
+    proc.readNotes = notes;
+    proc.lastReadSummary = `Live H-Series: ${notes.join(" • ")}`;
+  }
+
+  async function readFromHardware(proc, logFn) {
     if (proc.simulated) {
-      if (logFn) logFn("rx", `[SIM COEX] 200 OK {"code":0,"message":"Success"}`);
-      return { ok: true, simulated: true, data: null };
+      proc.chassis.boardTempC = Number((proc.chassis.boardTempC + (Math.random() - 0.5) * 0.6).toFixed(1));
+      proc.chassis.fpgaTempC = Number((proc.chassis.fpgaTempC + (Math.random() - 0.5) * 0.6).toFixed(1));
+      if (Array.isArray(proc.slots)) {
+        proc.slots.forEach((sl) => {
+          sl.tempC = Number(Math.max(30, Math.min(70, sl.tempC + (Math.random() - 0.5) * 0.6)).toFixed(1));
+        });
+      }
+      proc.cabinets.forEach((c) => {
+        c.tempC = Number(Math.max(26, Math.min(68, c.tempC + (Math.random() - 0.5) * 0.8)).toFixed(1));
+        c.voltage = Number(Math.max(4.65, Math.min(5.25, c.voltage + (Math.random() - 0.5) * 0.02)).toFixed(2));
+        c.status = c.tempC >= 60 || c.voltage < 4.75 ? "Alert" : c.tempC >= 52 ? "Warning" : "Healthy";
+      });
+      proc.dirty = false;
+      proc.lastReadSummary = `Simulated Read OK (${proc.cabinets.length} cabinets)`;
+      if (logFn) logFn("rx", `[SIM ${proc.ip}] Read From Hardware complete`);
+      return { ok: true };
     }
-    const res = await toolkit.net.httpRequest({
-      url,
-      method,
-      headers: bodyObj ? { "Content-Type": "application/json" } : {},
-      body: bodyObj ? JSON.stringify(bodyObj) : undefined,
-      timeoutMs: 2500,
-    });
-    let parsed = null;
-    try { parsed = JSON.parse(res.body || "{}"); } catch {}
-    const ok = res.status >= 200 && res.status < 300 && (!parsed || parsed.code === undefined || parsed.code === 0);
-    if (logFn) logFn(ok ? "rx" : "err", `[COEX] HTTP ${res.status} ${(res.body || "").slice(0, 180)}`);
-    return { ok, status: res.status, data: parsed?.data ?? parsed };
+
+    if (proc.protocol === "coex") {
+      await readCoexHardware(proc, logFn);
+    } else if (proc.protocol === "hseries") {
+      await readHSeriesHardware(proc, logFn);
+    } else {
+      await readMarsHardware(proc, logFn);
+    }
+
+    proc.dirty = false;
+    return { ok: true };
   }
 
-  // --- High-Level Processor Controls & Hardware Read/Send ---
+  // --- High-Level Live Control Commands ---
 
   async function setBrightness(proc, pct, logFn) {
     const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
@@ -946,20 +1087,12 @@ $out | ConvertTo-Json -Depth 3 -Compress
         logFn
       );
     }
-
     if (proc.protocol === "coex") {
       const ratio = Number((clamped / 100).toFixed(3));
-      const nit = Math.round((clamped / 100) * (proc.maxNits || 1200));
-      return sendCoexRequest(
-        proc,
-        "PUT",
-        "/api/v1/device/cabinet/brightness",
-        { ratio, nit },
-        `Brightness ${clamped}%`,
-        logFn
-      );
+      const idList = proc.cabinets.map((c) => Number(c.id)).filter((n) => Number.isFinite(n) && n > 0);
+      const body = idList.length ? { idList, ratio } : { ratio };
+      return sendCoexRequest(proc, "PUT", "/api/v1/device/cabinet/brightness", body, `Brightness ${clamped}%`, logFn);
     }
-
     const byteVal = Math.round((clamped / 100) * 255);
     const frame = buildMarsFrame({
       src: 0xfe,
@@ -992,19 +1125,10 @@ $out | ConvertTo-Json -Depth 3 -Compress
         logFn
       );
     }
-
     if (proc.protocol === "coex") {
       const modeMap = { normal: 0, blackout: 1, freeze: 2 };
-      return sendCoexRequest(
-        proc,
-        "PUT",
-        "/api/v1/device/screen/displaymode",
-        { value: modeMap[mode] ?? 0 },
-        `Display Mode: ${mode}`,
-        logFn
-      );
+      return sendCoexRequest(proc, "PUT", "/api/v1/device/screen/displaymode", { value: modeMap[mode] ?? 0 }, `Display Mode: ${mode}`, logFn);
     }
-
     const byteMap = { normal: 0x03, freeze: 0x04, blackout: 0x05 };
     const frame = buildMarsFrame({
       src: 0xfe,
@@ -1043,7 +1167,6 @@ $out | ConvertTo-Json -Depth 3 -Compress
         logFn
       );
     }
-
     if (proc.protocol === "coex") {
       const tpl = COEX_TEST_PATTERNS[patternId] || COEX_TEST_PATTERNS.off;
       const body = {
@@ -1054,16 +1177,8 @@ $out | ConvertTo-Json -Depth 3 -Compress
           moveSpeed: Number(opts.moveSpeed ?? tpl.parameters.moveSpeed),
         },
       };
-      return sendCoexRequest(
-        proc,
-        "PUT",
-        "/api/v1/device/screen/controller/pattern/test",
-        body,
-        `Test Pattern: ${patternId}`,
-        logFn
-      );
+      return sendCoexRequest(proc, "PUT", "/api/v1/device/screen/controller/pattern/test", body, `Test Pattern: ${patternId}`, logFn);
     }
-
     const pat = MARS_TEST_PATTERNS[patternId] || MARS_TEST_PATTERNS.off;
     const frame = buildMarsFrame({
       src: 0xfe,
@@ -1089,18 +1204,9 @@ $out | ConvertTo-Json -Depth 3 -Compress
         logFn
       );
     }
-
     if (proc.protocol === "coex") {
-      return sendCoexRequest(
-        proc,
-        "PUT",
-        "/api/v1/device/cabinet/mapping",
-        { enable: proc.mappingEnabled },
-        `Cabinet Mapping ${proc.mappingEnabled ? "ON" : "OFF"}`,
-        logFn
-      );
+      return sendCoexRequest(proc, "PUT", "/api/v1/device/cabinet/mapping", { enable: proc.mappingEnabled }, `Mapping ${proc.mappingEnabled ? "ON" : "OFF"}`, logFn);
     }
-
     const frame = buildMarsFrame({
       src: 0xfe,
       dst: 0xff,
@@ -1121,9 +1227,7 @@ $out | ConvertTo-Json -Depth 3 -Compress
     if (proc.protocol === "hseries") {
       const screenId = proc.activeScreenId ?? 0;
       const scr = (proc.screens || []).find((s) => s.id === screenId);
-      if (scr && scr.layers && scr.layers[0]) {
-        scr.layers[0].inputId = target.id;
-      }
+      if (scr && scr.layers && scr.layers[0]) scr.layers[0].inputId = target.id;
       return sendHSeriesUdp(
         proc,
         [{ cmd: "W0506", deviceId: 0, screenId, layerId: 0, inputId: target.hInputId ?? 1 }],
@@ -1131,18 +1235,9 @@ $out | ConvertTo-Json -Depth 3 -Compress
         logFn
       );
     }
-
     if (proc.protocol === "coex") {
-      return sendCoexRequest(
-        proc,
-        "PUT",
-        "/api/v1/device/input/source",
-        { id: target.coexId ?? target.id, groupId: target.groupId ?? 0 },
-        `Switch Input -> ${target.name}`,
-        logFn
-      );
+      return sendCoexRequest(proc, "PUT", "/api/v1/device/input/source", { id: target.coexId ?? target.id, groupId: target.groupId ?? 0 }, `Switch Input -> ${target.name}`, logFn);
     }
-
     const slot = Number(target.slot ?? 0);
     const frame = buildMarsFrame({
       src: 0xfe,
@@ -1155,222 +1250,64 @@ $out | ConvertTo-Json -Depth 3 -Compress
     return sendMarsPacket(proc, frame, `Switch Input -> ${target.name}`, logFn);
   }
 
-  /** Read live configuration, inputs, cabinet layout, brightness, and thermal/power sensors from hardware. */
-  async function readFromHardware(proc, logFn) {
-    if (proc.simulated) {
-      // Slightly jitter live thermal & voltage sensors to demonstrate live polling
-      proc.chassis.boardTempC = Number((proc.chassis.boardTempC + (Math.random() - 0.5) * 0.6).toFixed(1));
-      proc.chassis.fpgaTempC = Number((proc.chassis.fpgaTempC + (Math.random() - 0.5) * 0.6).toFixed(1));
-      if (Array.isArray(proc.slots)) {
-        proc.slots.forEach((sl) => {
-          sl.tempC = Number(Math.max(30, Math.min(70, sl.tempC + (Math.random() - 0.5) * 0.6)).toFixed(1));
-        });
-      }
-      proc.cabinets.forEach((c) => {
-        c.tempC = Number(Math.max(26, Math.min(68, c.tempC + (Math.random() - 0.5) * 0.8)).toFixed(1));
-        c.voltage = Number(Math.max(4.65, Math.min(5.25, c.voltage + (Math.random() - 0.5) * 0.02)).toFixed(2));
-        c.status = c.tempC >= 60 || c.voltage < 4.75 ? "Alert" : c.tempC >= 52 ? "Warning" : "Healthy";
-      });
-      proc.dirty = false;
-      if (logFn) logFn("rx", `[SIM ${proc.ip}] Read From Hardware complete (${proc.cabinets.length} cabinets, I/O & sensors refreshed)`);
-      return { ok: true };
-    }
-
-    if (proc.protocol === "hseries") {
-      const screenId = proc.activeScreenId ?? 0;
-      await sendHSeriesUdp(proc, [{ cmd: "R0000", deviceId: 0 }], "Read H-Series Device Info", logFn);
-      await sendHSeriesUdp(proc, [{ cmd: "R0601", deviceId: 0, screenId }], `Read Screen ${screenId + 1} Brightness & Status`, logFn);
-      await sendHSeriesUdp(proc, [{ cmd: "R0801", deviceId: 0 }], "Read H-Series Card Slots & Thermal/PSU Telemetry", logFn);
-      proc.dirty = false;
-      return { ok: true };
-    }
-
-    if (proc.protocol === "coex") {
-      const [hw, inputs, cabs] = await Promise.all([
-        sendCoexRequest(proc, "GET", "/api/v1/device/hw", null, "Read HW", logFn).catch(() => null),
-        sendCoexRequest(proc, "GET", "/api/v1/device/input/sources", null, "Read Inputs", logFn).catch(() => null),
-        sendCoexRequest(proc, "GET", "/api/v1/device/cabinet", null, "Read Cabinets", logFn).catch(() => null),
-      ]);
-
-      if (hw?.data && typeof hw.data === "object") {
-        if (hw.data.temperature !== undefined) proc.chassis.boardTempC = Number(hw.data.temperature);
-        if (hw.data.firmwareVersion) proc.firmware = String(hw.data.firmwareVersion);
-      }
-
-      if (inputs?.data && Array.isArray(inputs.data) && inputs.data.length) {
-        proc.inputs = inputs.data.map((s, idx) => ({
-          id: String(s.id ?? idx),
-          coexId: s.id,
-          groupId: s.groupId ?? 0,
-          name: s.name || s.interfaceName || `Input ${idx + 1}`,
-          type: s.typeName || s.type || "Video",
-          active: Boolean(s.hasSignal ?? s.active ?? (s.width > 0)),
-          selected: Boolean(s.selected ?? idx === 0),
-          res: s.width && s.height ? `${s.width}×${s.height}` : "No Signal",
-          hz: s.refreshRate ? `${s.refreshRate} Hz` : "—",
-          depth: s.bitDepth ? `${s.bitDepth}-bit` : "—",
-          hdr: s.hdrType || "SDR",
-        }));
-      }
-
-      if (cabs?.data && Array.isArray(cabs.data) && cabs.data.length) {
-        proc.cabinets = cabs.data.map((c, idx) => ({
-          id: c.id || `P${(c.port ?? 0) + 1}-C${idx + 1}`,
-          port: Number(c.port ?? 0) + 1,
-          cardIndex: Number(c.index ?? idx) + 1,
-          col: Number(c.col ?? (idx % 8)),
-          row: Number(c.row ?? Math.floor(idx / 8)),
-          x: Number(c.x ?? 0),
-          y: Number(c.y ?? 0),
-          w: Number(c.width ?? 256),
-          h: Number(c.height ?? 256),
-          tempC: Number(c.temperature ?? 40),
-          voltage: Number(c.voltage ?? 5.0),
-          powerW: Number(c.power ?? 120),
-          ber: String(c.ber ?? "0.00e0"),
-          status: (c.temperature ?? 40) >= 60 ? "Alert" : (c.temperature ?? 40) >= 52 ? "Warning" : "Healthy",
-          firmware: c.firmware || "COEX",
-        }));
-      }
-
-      proc.dirty = false;
-      return { ok: true };
-    }
-
-    // Mars/VX Binary Hardware Read Sequence
-    const fwFrame = buildMarsFrame({ src: 0xfe, dst: 0x00, deviceType: 0x00, op: 0x00, register: 0x00000004, readLen: 4 });
-    const fwRes = await sendMarsPacket(proc, fwFrame, "Read Firmware Version", logFn);
-    if (fwRes.data.length >= 4) {
-      proc.firmware = `V${fwRes.data[0]}.${fwRes.data[1]}.${fwRes.data[2]}.${fwRes.data[3]}`;
-    }
-
-    const brFrame = buildMarsFrame({
-      src: 0xfe,
-      dst: 0x00,
-      deviceType: 0x01,
-      port: 0x00,
-      cardIndex: 0x0000,
-      op: 0x00,
-      register: 0x02000001,
-      readLen: 1,
-    });
-    const brRes = await sendMarsPacket(proc, brFrame, "Read Screen Brightness", logFn);
-    if (brRes.data.length >= 1) {
-      proc.brightnessPct = Math.round((brRes.data[0] / 255) * 100);
-    }
-
-    // Poll receiving card monitoring block (0x0A000000) on Port 1 Card 1 for real temp & voltage
-    const monFrame = buildMarsFrame({
-      src: 0xfc,
-      dst: 0x00,
-      deviceType: 0x01,
-      port: 0x00,
-      cardIndex: 0x0000,
-      op: 0x00,
-      register: 0x0a000000,
-      readLen: 16,
-    });
-    const monRes = await sendMarsPacket(proc, monFrame, "Read Receiving Card Telemetry (0x0A000000)", logFn);
-    if (monRes.data.length >= 4 && monRes.data[0] > 0) {
-      const tempC = Number((monRes.data[0] * 0.5).toFixed(1));
-      const volt = monRes.data[1] > 0 ? Number((monRes.data[1] * 0.1).toFixed(2)) : 5.0;
-      if (tempC >= 10 && tempC <= 95) {
-        proc.chassis.boardTempC = tempC;
-        if (proc.cabinets[0]) {
-          proc.cabinets[0].tempC = tempC;
-          if (volt >= 3.0 && volt <= 6.5) proc.cabinets[0].voltage = volt;
-        }
-      }
-    }
-
-    proc.dirty = false;
-    return { ok: true };
-  }
-
-  /** Push current staged settings (brightness, mapping, mode, pattern, board layout) to the hardware. */
   async function sendToHardware(proc, logFn) {
     if (logFn) logFn("info", `--- Send to Hardware started for ${proc.name} (${proc.ip}) ---`);
-    await setBrightness(proc, proc.brightnessPct, logFn);
-    await setMapping(proc, proc.mappingEnabled, logFn);
+    if (proc.brightnessPct !== null && proc.brightnessPct !== undefined) {
+      await setBrightness(proc, proc.brightnessPct, logFn);
+    }
+    if (proc.mappingEnabled !== null && proc.mappingEnabled !== undefined) {
+      await setMapping(proc, proc.mappingEnabled, logFn);
+    }
     if (proc.testPattern && proc.testPattern !== "off") {
       await setTestPattern(proc, proc.testPattern, {}, logFn);
-    } else {
+    } else if (proc.displayMode) {
       await setDisplayMode(proc, proc.displayMode, logFn);
     }
 
-    // Push topology dimensions / cabinet coordinates summary frame
-    if (proc.protocol === "hseries") {
-      const screenId = proc.activeScreenId ?? 0;
-      const scr = (proc.screens || []).find((s) => s.id === screenId);
-      await sendHSeriesUdp(
-        proc,
-        [{
-          cmd: "W0610",
-          deviceId: 0,
-          screenId,
-          width: proc.layout.totalW,
-          height: proc.layout.totalH,
-          cols: proc.layout.cols,
-          rows: proc.layout.rows,
-          cabinets: proc.cabinets.length,
-        }],
-        `Send Screen ${screenId + 1} Board Layout (${proc.layout.totalW}x${proc.layout.totalH})`,
-        logFn
-      );
-      if (scr && Array.isArray(scr.layers)) {
-        for (const l of scr.layers) {
-          const inp = (proc.inputs || []).find((i) => i.id === l.inputId);
-          await sendHSeriesUdp(
-            proc,
-            [{
-              cmd: "W0502",
-              deviceId: 0,
-              screenId,
-              layerId: l.id - 1,
-              inputId: inp?.hInputId ?? 1,
-              left: l.x,
-              top: l.y,
-              width: l.w,
-              height: l.h,
-            }],
-            `Sync Layer ${l.id} (${l.w}x${l.h})`,
-            logFn
-          );
-        }
+    if (proc.cabinets && proc.cabinets.length) {
+      if (proc.protocol === "hseries") {
+        const screenId = proc.activeScreenId ?? 0;
+        await sendHSeriesUdp(
+          proc,
+          [{
+            cmd: "W0610",
+            deviceId: 0,
+            screenId,
+            width: proc.layout.totalW,
+            height: proc.layout.totalH,
+            cols: proc.layout.cols,
+            rows: proc.layout.rows,
+            cabinets: proc.cabinets.length,
+          }],
+          `Send Screen ${screenId + 1} Board Layout (${proc.layout.totalW}x${proc.layout.totalH})`,
+          logFn
+        );
+      } else if (proc.protocol === "coex") {
+        await sendCoexRequest(
+          proc,
+          "PUT",
+          "/api/v1/device/screen",
+          {
+            width: proc.layout.totalW,
+            height: proc.layout.totalH,
+            cabinets: proc.cabinets.map((c) => ({ id: c.id, port: c.port - 1, x: c.x, y: c.y, width: c.w, height: c.h })),
+          },
+          "Send Board Layout Topology",
+          logFn
+        );
+      } else {
+        const w = proc.layout.totalW;
+        const h = proc.layout.totalH;
+        const topoFrame = buildMarsFrame({
+          src: 0xfe,
+          dst: 0x00,
+          deviceType: 0x00,
+          op: 0x01,
+          register: 0x02000100,
+          data: [w & 0xff, (w >>> 8) & 0xff, h & 0xff, (h >>> 8) & 0xff, proc.layout.cols & 0xff, proc.layout.rows & 0xff],
+        });
+        await sendMarsPacket(proc, topoFrame, `Send Board Layout (${w}x${h}, ${proc.cabinets.length} cabinets)`, logFn);
       }
-    } else if (proc.protocol === "coex") {
-      await sendCoexRequest(
-        proc,
-        "PUT",
-        "/api/v1/device/screen",
-        {
-          width: proc.layout.totalW,
-          height: proc.layout.totalH,
-          cabinets: proc.cabinets.map((c) => ({
-            id: c.id,
-            port: c.port - 1,
-            x: c.x,
-            y: c.y,
-            width: c.w,
-            height: c.h,
-          })),
-        },
-        "Send Board Layout Topology",
-        logFn
-      );
-    } else {
-      // Mars/VX Screen Resolution & Topology Commit Register
-      const w = proc.layout.totalW;
-      const h = proc.layout.totalH;
-      const topoFrame = buildMarsFrame({
-        src: 0xfe,
-        dst: 0x00,
-        deviceType: 0x00,
-        op: 0x01,
-        register: 0x02000100,
-        data: [w & 0xff, (w >>> 8) & 0xff, h & 0xff, (h >>> 8) & 0xff, proc.layout.cols & 0xff, proc.layout.rows & 0xff],
-      });
-      await sendMarsPacket(proc, topoFrame, `Send Board Layout (${w}x${h}, ${proc.cabinets.length} cabinets)`, logFn);
     }
 
     proc.dirty = false;
@@ -1380,16 +1317,10 @@ $out | ConvertTo-Json -Depth 3 -Compress
 
   async function saveToFlash(proc, logFn) {
     if (proc.protocol === "hseries") {
-      const screenId = proc.activeScreenId ?? 0;
-      return sendHSeriesUdp(
-        proc,
-        [{ cmd: "W0202", deviceId: 0, screenId, saveFlash: 1 }],
-        "Save H-Series Config & Sending Cards to Flash",
-        logFn
-      );
+      return sendHSeriesUdp(proc, [{ cmd: "W0202", deviceId: 0, screenId: proc.activeScreenId ?? 0, saveFlash: 1 }], "Save H-Series to Flash", logFn);
     }
     if (proc.protocol === "coex") {
-      return sendCoexRequest(proc, "POST", "/api/v1/device/hw/save", { save: true }, "Save to Hardware Flash", logFn);
+      return sendCoexRequest(proc, "POST", "/api/v1/device/hw/save", { save: true }, "Save to Flash", logFn);
     }
     const frame = buildMarsFrame({
       src: 0xfe,
@@ -1401,12 +1332,12 @@ $out | ConvertTo-Json -Depth 3 -Compress
       register: 0x020000ff,
       data: [0x01],
     });
-    return sendMarsPacket(proc, frame, "Save Config to Hardware Flash (Solidify)", logFn);
+    return sendMarsPacket(proc, frame, "Save Config to Hardware Flash", logFn);
   }
 
   async function sendRawHex(proc, rawInput, logFn) {
     const trimmed = String(rawInput || "").trim();
-    if (!trimmed) throw new Error("Enter a NovaStar Hex frame or H-Series JSON array command.");
+    if (!trimmed) throw new Error("Enter a NovaStar Hex frame or H-Series JSON command.");
     if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
       const parsed = JSON.parse(trimmed);
       return sendHSeriesUdp(proc, Array.isArray(parsed) ? parsed : [parsed], "Custom H-Series JSON", logFn);
@@ -1416,150 +1347,179 @@ $out | ConvertTo-Json -Depth 3 -Compress
     return sendMarsPacket(proc, bytes, "Custom Raw Hex", logFn);
   }
 
-  // --- Stadium Processor Fleet Simulator ---
+  // --- H-Series Screen / Preset / Layer Helpers ---
+
+  function selectHSeriesScreen(proc, screenId) {
+    if (!proc || proc.protocol !== "hseries" || !Array.isArray(proc.screens) || !proc.screens.length) return null;
+    const prev = proc.screens.find((s) => s.id === proc.activeScreenId);
+    if (prev) {
+      prev.brightnessPct = proc.brightnessPct;
+      prev.displayMode = proc.displayMode;
+      prev.mappingEnabled = proc.mappingEnabled;
+      prev.testPattern = proc.testPattern;
+      prev.layout = proc.layout;
+      prev.cabinets = proc.cabinets;
+      prev.outputs = proc.outputs;
+    }
+    const next = proc.screens.find((s) => s.id === Number(screenId)) || proc.screens[0];
+    if (!next) return null;
+    proc.activeScreenId = next.id;
+    proc.brightnessPct = next.brightnessPct;
+    proc.displayMode = next.displayMode;
+    proc.mappingEnabled = next.mappingEnabled;
+    proc.testPattern = next.testPattern;
+    proc.layout = next.layout;
+    proc.cabinets = next.cabinets;
+    proc.outputs = next.outputs;
+    return next;
+  }
+
+  async function recallHSeriesPreset(proc, presetId, logFn) {
+    const screenId = proc.activeScreenId ?? 0;
+    const scr = (proc.screens || []).find((s) => s.id === screenId);
+    if (scr) scr.activePresetId = Number(presetId);
+    return sendHSeriesUdp(
+      proc,
+      [{ cmd: "W0201", deviceId: 0, screenId, presetId: Number(presetId) }],
+      `Recall Preset #${presetId} (Screen ${screenId + 1})`,
+      logFn
+    );
+  }
+
+  async function updateHSeriesLayer(proc, layerId, updates, logFn) {
+    const screenId = proc.activeScreenId ?? 0;
+    const scr = (proc.screens || []).find((s) => s.id === screenId);
+    if (!scr) return { ok: false };
+    const layer = (scr.layers || []).find((l) => l.id === Number(layerId));
+    if (!layer) return { ok: false };
+    Object.assign(layer, updates);
+    const cmds = [];
+    if (updates.inputId !== undefined) {
+      const inp = (proc.inputs || []).find((i) => i.id === updates.inputId);
+      cmds.push({ cmd: "W0506", deviceId: 0, screenId, layerId: layer.id - 1, inputId: inp?.hInputId ?? 1 });
+    }
+    if (updates.x !== undefined || updates.y !== undefined || updates.w !== undefined || updates.h !== undefined) {
+      cmds.push({
+        cmd: "W0502",
+        deviceId: 0,
+        screenId,
+        layerId: layer.id - 1,
+        left: Number(layer.x),
+        top: Number(layer.y),
+        width: Number(layer.w),
+        height: Number(layer.h),
+      });
+    }
+    if (!cmds.length) return { ok: true };
+    return sendHSeriesUdp(proc, cmds, `Update Layer ${layer.id} (Screen ${screenId + 1})`, logFn);
+  }
+
+  async function addHSeriesLayer(proc, spec, logFn) {
+    const screenId = proc.activeScreenId ?? 0;
+    if (!Array.isArray(proc.screens) || !proc.screens.length) {
+      proc.screens = [{ id: 0, name: "Screen 1", layers: [], layout: proc.layout, cabinets: proc.cabinets, outputs: proc.outputs }];
+      proc.activeScreenId = 0;
+    }
+    const scr = proc.screens.find((s) => s.id === screenId) || proc.screens[0];
+    const nextId = (scr.layers || []).reduce((mx, l) => Math.max(mx, l.id), 0) + 1;
+    const inp = (proc.inputs || []).find((i) => i.id === spec.inputId) || proc.inputs[0];
+    const layer = {
+      id: nextId,
+      name: spec.name || `Layer ${nextId}`,
+      inputId: inp?.id || "",
+      x: Number(spec.x) || 0,
+      y: Number(spec.y) || 0,
+      w: Number(spec.w) || 960,
+      h: Number(spec.h) || 540,
+      zOrder: nextId,
+      active: true,
+    };
+    scr.layers.push(layer);
+    await sendHSeriesUdp(
+      proc,
+      [{ cmd: "W0501", deviceId: 0, screenId, layerId: layer.id - 1, inputId: inp?.hInputId ?? 1, left: layer.x, top: layer.y, width: layer.w, height: layer.h }],
+      `Create Layer ${layer.id} on Screen ${screenId + 1}`,
+      logFn
+    );
+    return layer;
+  }
+
+  async function removeHSeriesLayer(proc, layerId, logFn) {
+    const screenId = proc.activeScreenId ?? 0;
+    const scr = (proc.screens || []).find((s) => s.id === screenId);
+    if (!scr) return { ok: false };
+    scr.layers = (scr.layers || []).filter((l) => l.id !== Number(layerId));
+    return sendHSeriesUdp(proc, [{ cmd: "W0504", deviceId: 0, screenId, layerId: Number(layerId) - 1 }], `Close Layer ${layerId}`, logFn);
+  }
+
+  // --- Offline Demo Simulator ONLY (Never used on Live Hardware!) ---
 
   function buildSimulatedFleet() {
-    const h9 = createHSeriesProcessor({
-      ip: "192.168.0.15",
-      port: 6000,
-      mac: "00:04:A3:88:90:15",
-      model: "NovaStar H9 Enhanced",
-      simulated: true,
-      name: "H9 Enhanced — Arena Multi-Screen Splicer",
-      serial: "NS-H9E-504218",
-      firmware: "V2.6.0.4",
-    });
+    const s1 = buildBoardTopology({ cols: 12, rows: 4, cabW: 256, cabH: 256, totalPorts: 16, activePorts: 12, routing: "row_snake_tl", seedTemp: 38, withSimulatedSensors: true });
+    if (s1.cabinets[28]) { s1.cabinets[28].tempC = 56.4; s1.cabinets[28].status = "Warning"; }
+    const s2 = buildBoardTopology({ cols: 16, rows: 1, cabW: 256, cabH: 256, totalPorts: 16, activePorts: 8, routing: "row_snake_tl", seedTemp: 35, withSimulatedSensors: true });
+    const h9Screens = [
+      { id: 0, name: "Screen 1 — Main Arena Wall", brightnessPct: 80, displayMode: "normal", mappingEnabled: false, testPattern: "off", activePresetId: 1, ...s1, layers: [
+        { id: 1, name: "Layer 1 (Main Program)", inputId: "in1_hdmi1", x: 0, y: 0, w: 3072, h: 1024, zOrder: 1, active: true },
+        { id: 2, name: "Layer 2 (Score Bug PIP)", inputId: "in2_sdi1", x: 2240, y: 640, w: 768, h: 320, zOrder: 2, active: true },
+      ] },
+      { id: 1, name: "Screen 2 — Ribbon Fascia", brightnessPct: 75, displayMode: "normal", mappingEnabled: false, testPattern: "off", activePresetId: 2, ...s2, layers: [
+        { id: 1, name: "Layer 1 (Ribbon Graphics)", inputId: "in3_dp1", x: 0, y: 0, w: 4096, h: 256, zOrder: 1, active: true },
+      ] },
+    ];
+    const h9 = {
+      id: "sim_h9", ip: "192.168.0.15", port: 6000, mac: "00:04:A3:88:90:15", protocol: "hseries", protocolLabel: "H-Series UDP :6000", simulated: true,
+      model: "NovaStar H9 Enhanced", modelIdHex: "H-SERIES", name: "H9 Enhanced — Demo Multi-Screen Splicer", serial: "SIM-H9E-001", firmware: "V2.6.0.4",
+      activeScreenId: 0, screens: h9Screens,
+      presets: [{ id: 1, name: "Game Day Full" }, { id: 2, name: "Sponsor PIP" }, { id: 3, name: "Replay Quad" }, { id: 4, name: "Halftime" }],
+      slots: [
+        { slot: "CTRL", card: "H_Control Card", role: "System Control / Dual RJ45", tempC: 41.2, powerW: 24, status: "Healthy", activePorts: "LAN + Genlock" },
+        { slot: "IN-1", card: "H_4xHDMI 2.0 Input", role: "4× HDMI 2.0 4K60", tempC: 44.5, powerW: 38, status: "Healthy", activePorts: "2 / 4 Active" },
+        { slot: "IN-2", card: "H_4x12G-SDI Input", role: "4× 12G-SDI", tempC: 46.1, powerW: 42, status: "Healthy", activePorts: "1 / 4 Active" },
+        { slot: "OUT-1", card: "H_16xRJ45+2xOPT", role: "LED Sending Card", tempC: 47.8, powerW: 54, status: "Healthy", activePorts: "12 / 16 Active" },
+        { slot: "PSU-1", card: "Redundant PSU #1", role: "Primary AC Power", tempC: 39.4, powerW: 124, status: "Healthy", activePorts: "12.04V • Online" },
+        { slot: "PSU-2", card: "Redundant PSU #2", role: "Backup AC Power", tempC: 38.8, powerW: 117, status: "Healthy", activePorts: "12.02V • Online" },
+      ],
+      displayMode: "normal", mappingEnabled: false, testPattern: "off", brightnessPct: 80, maxNits: 5000, gamma: 2.8, colorTemp: 6500,
+      chassis: { boardTempC: 41.2, fpgaTempC: 47.8, voltage5V: 5.01, voltage12V: 12.04, fanRpm: 3450, uptime: "Simulated", redundancy: "Dual PSU Active" },
+      inputs: [
+        { id: "in1_hdmi1", slot: 0, hInputId: 1, name: "Slot IN-1 • HDMI 2.0 #1", type: "HDMI 2.0", active: true, selected: true, res: "3840×2160", hz: "60 Hz", depth: "10-bit", hdr: "HDR10" },
+        { id: "in2_sdi1", slot: 4, hInputId: 5, name: "Slot IN-2 • 12G-SDI #1", type: "12G-SDI", active: true, selected: false, res: "3840×2160", hz: "59.94 Hz", depth: "10-bit", hdr: "SDR" },
+        { id: "in3_dp1", slot: 7, hInputId: 9, name: "Slot IN-3 • DP 1.2 #1", type: "DisplayPort 1.2", active: true, selected: false, res: "4096×256", hz: "60 Hz", depth: "8-bit", hdr: "SDR" },
+        { id: "in1_hdmi3", slot: 2, hInputId: 3, name: "Slot IN-1 • HDMI 2.0 #3", type: "HDMI 2.0", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
+      ],
+      layout: h9Screens[0].layout, cabinets: h9Screens[0].cabinets, outputs: h9Screens[0].outputs, lastReadSummary: "Offline Demo Simulation", readNotes: [], dirty: false,
+    };
 
-    const vxBase = buildBoardTopology({ cols: 8, rows: 4, cabW: 256, cabH: 256, totalPorts: 10, activePorts: 8, routing: "row_snake_tl", seedTemp: 39 });
-    if (vxBase.cabinets[19]) {
-      vxBase.cabinets[19].tempC = 58.6;
-      vxBase.cabinets[19].status = "Warning";
-    }
-    if (vxBase.cabinets[20]) {
-      vxBase.cabinets[20].voltage = 4.72;
-      vxBase.cabinets[20].status = "Alert";
-    }
-
-    const mxBase = buildBoardTopology({ cols: 12, rows: 4, cabW: 256, cabH: 256, totalPorts: 20, activePorts: 12, routing: "col_snake_tl", seedTemp: 36 });
-    const mctrlBase = buildBoardTopology({ cols: 8, rows: 4, cabW: 256, cabH: 256, totalPorts: 16, activePorts: 8, routing: "row_snake_bl", seedTemp: 34 });
+    const vxBase = buildBoardTopology({ cols: 8, rows: 4, cabW: 256, cabH: 256, totalPorts: 10, activePorts: 8, routing: "row_snake_tl", seedTemp: 39, withSimulatedSensors: true });
+    if (vxBase.cabinets[19]) { vxBase.cabinets[19].tempC = 58.6; vxBase.cabinets[19].status = "Warning"; }
+    if (vxBase.cabinets[20]) { vxBase.cabinets[20].voltage = 4.72; vxBase.cabinets[20].status = "Alert"; }
+    const mxBase = buildBoardTopology({ cols: 12, rows: 4, cabW: 256, cabH: 256, totalPorts: 20, activePorts: 12, routing: "col_snake_tl", seedTemp: 36, withSimulatedSensors: true });
 
     return [
       h9,
       {
-        id: "sim_vx1000",
-        ip: "192.168.0.10",
-        port: 5200,
-        mac: "00:04:A3:88:10:01",
-        protocol: "mars",
-        protocolLabel: "Mars/VX Binary :5200",
-        simulated: true,
-        model: "NovaStar VX1000",
-        modelIdHex: "0x1112",
-        name: "VX1000 — Main Stadium Video Board",
-        serial: "NS-VX1000-240981",
-        firmware: "V2.1.4.0",
-        displayMode: "normal",
-        mappingEnabled: false,
-        testPattern: "off",
-        brightnessPct: 85,
-        maxNits: 6500,
-        gamma: 2.8,
-        colorTemp: 6500,
-        chassis: {
-          boardTempC: 42.5,
-          fpgaTempC: 48.2,
-          voltage5V: 5.02,
-          voltage12V: 12.06,
-          fanRpm: 3120,
-          uptime: "14d 06h 22m",
-          redundancy: "Primary (Paired w/ MCTRL4K)",
-        },
+        id: "sim_vx1000", ip: "192.168.0.10", port: 5200, mac: "00:04:A3:88:10:01", protocol: "mars", protocolLabel: "Mars/VX Binary :5200", simulated: true,
+        model: "NovaStar VX1000", modelIdHex: "0x1112", name: "VX1000 — Demo Main Board", serial: "SIM-VX1000-001", firmware: "V2.1.4.0",
+        displayMode: "normal", mappingEnabled: false, testPattern: "off", brightnessPct: 85, maxNits: 6500, gamma: 2.8, colorTemp: 6500,
+        chassis: { boardTempC: 42.5, fpgaTempC: 48.2, voltage5V: 5.02, voltage12V: 12.06, fanRpm: 3120, uptime: "Simulated", redundancy: "Primary" },
         inputs: [
-          { id: "hdmi1", slot: 0, name: "HDMI 1 (Main Program)", type: "HDMI 1.4", active: true, selected: true, res: "1920×1080", hz: "60 Hz", depth: "8-bit", hdr: "SDR" },
-          { id: "sdi1", slot: 3, name: "3G-SDI (Broadcast Cam)", type: "3G-SDI", active: true, selected: false, res: "1920×1080", hz: "59.94 Hz", depth: "10-bit", hdr: "SDR" },
-          { id: "hdmi2", slot: 1, name: "HDMI 2 (Backup Graphics)", type: "HDMI 1.4", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-          { id: "dvi1", slot: 2, name: "DVI 1", type: "Single-Link DVI", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-          { id: "opt1", slot: 4, name: "OPT 1 (10G Fiber)", type: "10G Optical", active: true, selected: false, res: "Fiber Link Up", hz: "10 Gbps", depth: "—", hdr: "—" },
+          { id: "hdmi1", slot: 0, name: "HDMI 1", type: "HDMI 1.4", active: true, selected: true, res: "1920×1080", hz: "60 Hz", depth: "8-bit", hdr: "SDR" },
+          { id: "sdi1", slot: 3, name: "3G-SDI", type: "3G-SDI", active: true, selected: false, res: "1920×1080", hz: "59.94 Hz", depth: "10-bit", hdr: "SDR" },
+          { id: "hdmi2", slot: 1, name: "HDMI 2", type: "HDMI 1.4", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
         ],
-        ...vxBase,
-        dirty: false,
+        ...vxBase, lastReadSummary: "Offline Demo Simulation", readNotes: [], dirty: false,
       },
       {
-        id: "sim_mx40pro",
-        ip: "192.168.0.11",
-        port: 8001,
-        mac: "00:04:A3:88:40:02",
-        protocol: "coex",
-        protocolLabel: "COEX REST :8001",
-        simulated: true,
-        model: "NovaStar MX40 Pro",
-        modelIdHex: "COEX-MX40P",
-        name: "MX40 Pro — Arena Centerhung",
-        serial: "NS-MX40P-882104",
-        firmware: "COEX V1.5.2",
-        displayMode: "normal",
-        mappingEnabled: false,
-        testPattern: "off",
-        brightnessPct: 65,
-        maxNits: 1500,
-        gamma: 2.6,
-        colorTemp: 6500,
-        chassis: {
-          boardTempC: 39.0,
-          fpgaTempC: 44.8,
-          voltage5V: 5.01,
-          voltage12V: 12.01,
-          fanRpm: 2650,
-          uptime: "28d 11h 04m",
-          redundancy: "Dual PSU Active",
-        },
+        id: "sim_mx40pro", ip: "192.168.0.11", port: 8001, mac: "00:04:A3:88:40:02", protocol: "coex", protocolLabel: "COEX REST :8001", simulated: true,
+        model: "NovaStar MX40 Pro", modelIdHex: "COEX-MX40P", name: "MX40 Pro — Demo Centerhung", serial: "SIM-MX40P-001", firmware: "COEX V1.5.2",
+        displayMode: "normal", mappingEnabled: false, testPattern: "off", brightnessPct: 65, maxNits: 1500, gamma: 2.6, colorTemp: 6500,
+        chassis: { boardTempC: 39.0, fpgaTempC: 44.8, voltage5V: 5.01, voltage12V: 12.01, fanRpm: 2650, uptime: "Simulated", redundancy: "Dual PSU Active" },
         inputs: [
-          { id: "sdi1", coexId: 1, groupId: 0, name: "12G-SDI 1 (4K Ross)", type: "12G-SDI", active: true, selected: true, res: "3840×2160", hz: "60 Hz", depth: "10-bit", hdr: "HDR10" },
-          { id: "hdmi1", coexId: 2, groupId: 0, name: "HDMI 2.0 - 1 (Dak/Stats)", type: "HDMI 2.0", active: true, selected: false, res: "3840×2160", hz: "60 Hz", depth: "10-bit", hdr: "SDR" },
-          { id: "hdmi2", coexId: 3, groupId: 0, name: "HDMI 2.0 - 2", type: "HDMI 2.0", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-          { id: "dp1", coexId: 4, groupId: 0, name: "DP 1.2 (Media Server)", type: "DisplayPort 1.2", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-          { id: "sdi2", coexId: 5, groupId: 0, name: "12G-SDI 2", type: "12G-SDI", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
+          { id: "sdi1", coexId: 1, groupId: 0, name: "12G-SDI 1", type: "12G-SDI", active: true, selected: true, res: "3840×2160", hz: "60 Hz", depth: "10-bit", hdr: "HDR10" },
+          { id: "hdmi1", coexId: 2, groupId: 0, name: "HDMI 2.0 - 1", type: "HDMI 2.0", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
         ],
-        ...mxBase,
-        dirty: false,
-      },
-      {
-        id: "sim_mctrl4k",
-        ip: "192.168.0.12",
-        port: 5200,
-        mac: "00:04:A3:88:40:03",
-        protocol: "mars",
-        protocolLabel: "Mars/VX Binary :5200",
-        simulated: true,
-        model: "NovaStar MCTRL4K",
-        modelIdHex: "0x1016",
-        name: "MCTRL4K — Hot Backup Processor",
-        serial: "NS-4K-109443",
-        firmware: "V4.6.1.0",
-        displayMode: "normal",
-        mappingEnabled: false,
-        testPattern: "off",
-        brightnessPct: 85,
-        maxNits: 6500,
-        gamma: 2.8,
-        colorTemp: 6500,
-        chassis: {
-          boardTempC: 37.2,
-          fpgaTempC: 42.0,
-          voltage5V: 5.04,
-          voltage12V: 12.03,
-          fanRpm: 2480,
-          uptime: "14d 06h 19m",
-          redundancy: "Hot Backup (Standby)",
-        },
-        inputs: [
-          { id: "dp1", slot: 0, name: "DP 1.2 (Primary Feed)", type: "DisplayPort 1.2", active: true, selected: true, res: "3840×2160", hz: "60 Hz", depth: "8-bit", hdr: "SDR" },
-          { id: "hdmi1", slot: 1, name: "HDMI 2.0", type: "HDMI 2.0", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-          { id: "dvi1", slot: 2, name: "Dual-Link DVI 1", type: "DL-DVI", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-          { id: "dvi2", slot: 3, name: "Dual-Link DVI 2", type: "DL-DVI", active: false, selected: false, res: "No Signal", hz: "—", depth: "—", hdr: "—" },
-        ],
-        ...mctrlBase,
-        dirty: false,
+        ...mxBase, lastReadSummary: "Offline Demo Simulation", readNotes: [], dirty: false,
       },
     ];
   }

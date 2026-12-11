@@ -124,17 +124,27 @@ window.NovaStarReportExporter = (function () {
 
     const activeInputs = (proc.inputs || []).filter((i) => i.active);
     const activeOutputs = (proc.outputs || []).filter((o) => o.active);
-    const peakTemp = (proc.cabinets || []).reduce((mx, c) => Math.max(mx, c.tempC || 0), proc.chassis?.boardTempC || 0);
-    const minVolt = (proc.cabinets || []).reduce((mn, c) => Math.min(mn, c.voltage || 5), 5.0);
-    const totalW = (proc.cabinets || []).reduce((acc, c) => acc + (c.powerW || 0), 0);
+    const cabTemps = (proc.cabinets || []).map((c) => c.tempC).filter((t) => t !== null && t !== undefined);
+    const allTemps = proc.chassis?.boardTempC !== null && proc.chassis?.boardTempC !== undefined
+      ? [proc.chassis.boardTempC, ...cabTemps]
+      : cabTemps;
+    const peakTemp = allTemps.length ? Math.max(...allTemps) : null;
+    const cabVolts = (proc.cabinets || []).map((c) => c.voltage).filter((v) => v !== null && v !== undefined);
+    const minVolt = cabVolts.length ? Math.min(...cabVolts) : null;
+    const cabPowers = (proc.cabinets || []).map((c) => c.powerW).filter((w) => w !== null && w !== undefined);
+    const totalW = cabPowers.length ? cabPowers.reduce((a, b) => a + b, 0) : null;
+
+    const brText = proc.brightnessPct !== null && proc.brightnessPct !== undefined ? `${proc.brightnessPct}%` : "Not Reported";
+    const dmText = proc.displayMode ? proc.displayMode.toUpperCase() : "Not Reported";
+    const mapText = proc.mappingEnabled === null || proc.mappingEnabled === undefined ? "—" : proc.mappingEnabled ? "ON" : "OFF";
 
     const cells = [
-      ["PROCESSOR & SERIAL", `${proc.name}  •  SN ${proc.serial || "—"}`],
-      ["BRIGHTNESS & MODE", `${proc.brightnessPct}%  •  ${proc.displayMode.toUpperCase()}  •  Mapping ${proc.mappingEnabled ? "ON" : "OFF"}`],
-      ["BOARD CANVAS RESOLUTION", `${proc.layout.totalW} × ${proc.layout.totalH} px (${proc.cabinets.length} Cabinets)`],
-      ["ACTIVE / TOTAL INPUTS", `${activeInputs.length} Active / ${(proc.inputs || []).length} Total`],
-      ["ACTIVE / TOTAL OUTPUTS", `${activeOutputs.length} Active / ${(proc.outputs || []).length} Ethernet Ports`],
-      ["THERMAL & POWER HEALTH", `Peak ${peakTemp.toFixed(1)}°C  •  Min ${minVolt.toFixed(2)}V  •  ~${(totalW / 1000).toFixed(2)} kW`],
+      ["PROCESSOR & SERIAL", `${proc.name}  •  SN ${proc.serial || "Not Reported"}`],
+      ["BRIGHTNESS & MODE", `${brText}  •  ${dmText}  •  Mapping ${mapText}`],
+      ["BOARD CANVAS RESOLUTION", proc.layout?.totalW ? `${proc.layout.totalW} × ${proc.layout.totalH} px (${proc.cabinets.length} Cabinets)` : "Not Reported by Hardware"],
+      ["ACTIVE / TOTAL INPUTS", (proc.inputs || []).length ? `${activeInputs.length} Active / ${proc.inputs.length} Total` : "Not Reported"],
+      ["ACTIVE / TOTAL OUTPUTS", (proc.outputs || []).length ? `${activeOutputs.length} Active / ${proc.outputs.length} Ethernet Ports` : "Not Reported"],
+      ["THERMAL & POWER HEALTH", `Peak ${peakTemp !== null ? `${peakTemp.toFixed(1)}°C` : "—"}  •  Min ${minVolt !== null ? `${minVolt.toFixed(2)}V` : "—"}  •  ${totalW !== null ? `~${(totalW / 1000).toFixed(2)} kW` : "Power —"}`],
     ];
 
     const colW = (W - M * 2 - 80) / 3;
@@ -148,7 +158,7 @@ window.NovaStarReportExporter = (function () {
       ctx.fillStyle = "#8a93a4";
       ctx.font = "700 21px 'Segoe UI', sans-serif";
       ctx.fillText(k, cx, cy);
-      ctx.fillStyle = idx === 5 && peakTemp >= 58 ? "#ffb000" : "#ffffff";
+      ctx.fillStyle = idx === 5 && peakTemp !== null && peakTemp >= 58 ? "#ffb000" : "#ffffff";
       ctx.font = "700 27px Consolas, monospace";
       ctx.fillText(clipText(ctx, v, colW - 32), cx, cy + 30);
     });
@@ -251,13 +261,16 @@ window.NovaStarReportExporter = (function () {
     ctx.fillStyle = "#b1000f";
     ctx.fillRect(rightX, thY + 86, rightW, 3);
 
+    const c = proc.chassis || {};
+    const fmtC = (v) => (v !== null && v !== undefined ? `${Number(v).toFixed(1)} °C (${(Number(v) * 9 / 5 + 32).toFixed(1)} °F)` : "Not Reported");
+    const fmtV = (v) => (v !== null && v !== undefined ? `${Number(v).toFixed(2)}V` : "—");
     const chassisLines = [
-      ["Chassis Mainboard Temp", `${proc.chassis.boardTempC.toFixed(1)} °C (${(proc.chassis.boardTempC * 9 / 5 + 32).toFixed(1)} °F)`],
-      ["FPGA Core Temperature", `${proc.chassis.fpgaTempC.toFixed(1)} °C`],
-      ["Internal Rails / Cooling", `+5V: ${proc.chassis.voltage5V.toFixed(2)}V  •  +12V: ${proc.chassis.voltage12V.toFixed(2)}V  •  Fan ${proc.chassis.fanRpm} RPM`],
-      ["Estimated Wall Power", `${(totalW / 1000).toFixed(2)} kW  (${(totalW / 208).toFixed(1)} A @ 208V / ${(totalW / 120).toFixed(1)} A @ 120V)`],
-      ["Peak Receiving Card Temp", `${peakTemp.toFixed(1)} °C`],
-      ["Lowest Cabinet Voltage", `${minVolt.toFixed(2)} V`],
+      ["Chassis Mainboard Temp", fmtC(c.boardTempC)],
+      ["FPGA Core Temperature", c.fpgaTempC !== null && c.fpgaTempC !== undefined ? `${Number(c.fpgaTempC).toFixed(1)} °C` : "Not Reported"],
+      ["Internal Rails / Cooling", `+5V: ${fmtV(c.voltage5V)}  •  +12V: ${fmtV(c.voltage12V)}  •  Fan ${c.fanRpm !== null && c.fanRpm !== undefined ? `${c.fanRpm} RPM` : "—"}`],
+      ["Estimated Wall Power", totalW !== null ? `${(totalW / 1000).toFixed(2)} kW  (${(totalW / 208).toFixed(1)} A @ 208V)` : "Not Reported"],
+      ["Peak Receiving Card Temp", peakTemp !== null ? `${peakTemp.toFixed(1)} °C` : "Not Reported"],
+      ["Lowest Cabinet Voltage", minVolt !== null ? `${minVolt.toFixed(2)} V` : "Not Reported"],
     ];
 
     let ty = thY + 124;
@@ -275,13 +288,15 @@ window.NovaStarReportExporter = (function () {
       ty += 64;
     });
 
-    const alerts = (proc.cabinets || []).filter((c) => c.status !== "Healthy");
+    const alerts = (proc.cabinets || []).filter((x) => x.status === "Alert" || x.status === "Warning");
     ctx.textAlign = "left";
-    ctx.fillStyle = alerts.length ? "#ffb000" : "#22e564";
+    ctx.fillStyle = alerts.length ? "#ffb000" : proc.cabinets.length ? "#22e564" : "#9aa2b1";
     ctx.font = "700 22px Consolas, monospace";
-    const alertSummary = alerts.length
-      ? `${alerts.length} Cabinet Alert(s): ` + alerts.slice(0, 4).map((a) => `${a.id} (${a.tempC}°C / ${a.voltage}V)`).join(", ")
-      : `All ${proc.cabinets.length} Receiving Cards Healthy (No Thermal / Voltage Alerts)`;
+    const alertSummary = !proc.cabinets.length
+      ? "No receiving card telemetry returned by processor."
+      : alerts.length
+      ? `${alerts.length} Cabinet Alert(s): ` + alerts.slice(0, 4).map((a) => `${a.id} (${a.tempC ?? "—"}°C / ${a.voltage ?? "—"}V)`).join(", ")
+      : `All ${proc.cabinets.length} Receiving Cards Healthy`;
     ctx.fillText(clipText(ctx, alertSummary, rightW - 64), rightX + 32, ty + 24);
 
     // 5. Branded Footer (bottom-left live module version)
