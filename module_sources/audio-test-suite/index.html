@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audio Test Suite</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="page">
+    <!-- MASTER OUTPUT, ROUTING & PANIC STOP DECK -->
+    <section class="master-deck">
+      <div class="master-top">
+        <div class="master-title-block">
+          <span class="tag">FORMETCO AUDIO TEST SUITE</span>
+          <span class="active-pill" id="activeSourcesPill">
+            <span class="dot"></span>
+            <span id="activeSourcesText">All Outputs Silent</span>
+          </span>
+        </div>
+
+        <button id="btnStopAll" class="btn-panic" title="Immediately mute and stop all generators and music playback (Esc)">
+          <span class="panic-square"></span>
+          STOP ALL AUDIO
+          <kbd class="kbd">ESC</kbd>
+        </button>
+      </div>
+
+      <div class="master-controls-grid">
+        <!-- Audio Output Device -->
+        <div class="field col-output">
+          <label for="selAudioOutput">Audio Output Device (Speakers / USB Interface / Dante / HDMI)</label>
+          <div class="input-group">
+            <select id="selAudioOutput" class="select">
+              <option value="">System Default Output</option>
+            </select>
+            <button id="btnRefreshOutputs" class="btn btn-icon" title="Refresh Windows audio output devices">↻</button>
+            <button id="btnUnlockOutputs" class="btn btn-sm-h" title="Grant device label access if output names are hidden">Show Names</button>
+          </div>
+          <div class="field-hint" id="outputRouteHint">Routing via System Default audio output</div>
+        </div>
+
+        <!-- Output Channel Mode -->
+        <div class="field col-routing">
+          <label for="selChannelRoute">Channel Routing</label>
+          <select id="selChannelRoute" class="select">
+            <option value="stereo" selected>Stereo (L + R)</option>
+            <option value="left">Left Channel Only (L)</option>
+            <option value="right">Right Channel Only (R)</option>
+            <option value="mono">Summed Mono (L+R)</option>
+            <option value="invert">Polarity Invert (Ø 180°)</option>
+          </select>
+          <div class="field-hint">Applies to generators &amp; music</div>
+        </div>
+
+        <!-- Master Volume -->
+        <div class="field col-master-vol">
+          <div class="label-row">
+            <label for="rngMasterVol">Master Output Volume</label>
+            <span class="mono-readout" id="valMasterVol">75% (-2.5 dB)</span>
+          </div>
+          <div class="master-vol-row">
+            <button id="btnMasterMute" class="btn btn-mute" title="Mute / Unmute master output">MUTE</button>
+            <input id="rngMasterVol" type="range" min="0" max="100" step="1" value="75" class="slider slider-master" />
+          </div>
+          <div class="meter-bar-wrap">
+            <canvas id="masterMeterCanvas" height="22"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SIGNAL GENERATORS RACK -->
+    <section class="generators-grid">
+      <!-- 1. SWEEP / CHIRP GENERATOR -->
+      <article class="gen-card" id="cardSweep">
+        <header class="gen-header">
+          <div>
+            <div class="gen-kicker">FREQUENCY SWEEP / CHIRP</div>
+            <h2 class="gen-title">Sweep Tone Generator</h2>
+          </div>
+          <button id="btnSweepToggle" class="btn btn-primary btn-play-gen">Play Sweep</button>
+        </header>
+
+        <div class="sweep-readout-box">
+          <div class="sweep-freq-val" id="valSweepFreq">20 Hz</div>
+          <div class="sweep-progress-track">
+            <div class="sweep-progress-fill" id="sweepProgressFill"></div>
+          </div>
+          <div class="sweep-sub-row">
+            <span id="valSweepState">Ready — Logarithmic Up</span>
+            <span id="valSweepTime">0.0 / 5.0 s</span>
+          </div>
+        </div>
+
+        <div class="preset-chips" id="sweepPresetChips">
+          <button class="chip active" data-start="20" data-end="20000" data-dur="5">Full 20–20k</button>
+          <button class="chip" data-start="20" data-end="200" data-dur="4">Sub 20–200</button>
+          <button class="chip" data-start="200" data-end="4000" data-dur="4">Vocal 200–4k</button>
+          <button class="chip" data-start="2000" data-end="20000" data-dur="4">HF 2k–20k</button>
+        </div>
+
+        <div class="gen-form-grid">
+          <div class="field">
+            <label for="inpSweepStart">Start Freq (Hz)</label>
+            <input id="inpSweepStart" type="number" class="input mono-input" min="10" max="22000" value="20" />
+          </div>
+          <div class="field">
+            <label for="inpSweepEnd">End Freq (Hz)</label>
+            <input id="inpSweepEnd" type="number" class="input mono-input" min="10" max="22000" value="20000" />
+          </div>
+          <div class="field">
+            <label for="inpSweepDur">Duration (sec)</label>
+            <input id="inpSweepDur" type="number" class="input mono-input" min="0.5" max="60" step="0.5" value="5" />
+          </div>
+          <div class="field">
+            <label for="selSweepScale">Curve &amp; Direction</label>
+            <select id="selSweepScale" class="select">
+              <option value="log_up" selected>Logarithmic (Up)</option>
+              <option value="log_down">Logarithmic (Down)</option>
+              <option value="log_bounce">Logarithmic (Bounce)</option>
+              <option value="lin_up">Linear (Up)</option>
+              <option value="lin_down">Linear (Down)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="gen-footer-controls">
+          <label class="toggle-check">
+            <input id="chkSweepLoop" type="checkbox" checked />
+            <span>Loop Sweep</span>
+          </label>
+          <div class="gap-field">
+            <label for="selSweepGap">Loop Gap</label>
+            <select id="selSweepGap" class="select select-xs">
+              <option value="0">0 s</option>
+              <option value="0.5" selected>0.5 s</option>
+              <option value="1">1.0 s</option>
+              <option value="2">2.0 s</option>
+            </select>
+          </div>
+          <div class="mini-gain">
+            <span class="mono-xs" id="valSweepGain">-6 dB</span>
+            <input id="rngSweepGain" type="range" min="-40" max="0" step="1" value="-6" class="slider" />
+          </div>
+        </div>
+      </article>
+
+      <!-- 2. PINK NOISE GENERATOR -->
+      <article class="gen-card" id="cardPink">
+        <header class="gen-header">
+          <div>
+            <div class="gen-kicker">-3 dB / OCTAVE EQUAL ENERGY</div>
+            <h2 class="gen-title">Pink Noise Generator</h2>
+          </div>
+          <button id="btnPinkToggle" class="btn btn-primary btn-play-gen">Play Pink</button>
+        </header>
+
+        <p class="gen-desc">
+          Studio-grade Paul Kellet pink noise for stadium RTA calibration, system EQ voicing, and crossover verification.
+        </p>
+
+        <div class="field">
+          <label for="selPinkBand">Band-Limit Filter</label>
+          <select id="selPinkBand" class="select">
+            <option value="full" selected>Full Range (20 Hz – 20 kHz)</option>
+            <option value="sub">Subwoofer Band (20 Hz – 120 Hz)</option>
+            <option value="mid">Midrange / Speech (250 Hz – 4 kHz)</option>
+            <option value="high">High Frequency / Horn (4 kHz – 20 kHz)</option>
+          </select>
+        </div>
+
+        <div class="gen-level-block">
+          <div class="label-row">
+            <label for="rngPinkGain">Pink Noise Level</label>
+            <span class="mono-readout" id="valPinkGain">-6 dB</span>
+          </div>
+          <input id="rngPinkGain" type="range" min="-40" max="0" step="1" value="-6" class="slider" />
+        </div>
+
+        <div class="gen-spec-strip">
+          <span>Spectrum: <strong>1/f (-3 dB/oct)</strong></span>
+          <span>RMS Cal: <strong>-12 dBFS</strong></span>
+        </div>
+      </article>
+
+      <!-- 3. WHITE NOISE + QUICK REFERENCE SINE -->
+      <article class="gen-card" id="cardWhite">
+        <header class="gen-header">
+          <div>
+            <div class="gen-kicker">FLAT SPECTRUM (0 dB / OCT)</div>
+            <h2 class="gen-title">White Noise &amp; Tone</h2>
+          </div>
+          <button id="btnWhiteToggle" class="btn btn-primary btn-play-gen">Play White</button>
+        </header>
+
+        <p class="gen-desc">
+          Flat uncorrelated white noise for HF driver checks &amp; tweeter testing, plus quick reference sine tones for gain staging.
+        </p>
+
+        <div class="gen-level-block">
+          <div class="label-row">
+            <label for="rngWhiteGain">White Noise Level</label>
+            <span class="mono-readout" id="valWhiteGain">-9 dB</span>
+          </div>
+          <input id="rngWhiteGain" type="range" min="-40" max="0" step="1" value="-9" class="slider" />
+        </div>
+
+        <div class="sine-divider"></div>
+
+        <div class="sine-quick-block">
+          <div class="label-row">
+            <label>Reference Sine Tone</label>
+            <span class="mono-readout" id="valSineFreq">1000 Hz</span>
+          </div>
+          <div class="preset-chips" id="sinePresetChips">
+            <button class="chip" data-hz="60">60 Hz</button>
+            <button class="chip" data-hz="100">100 Hz</button>
+            <button class="chip" data-hz="440">440 Hz</button>
+            <button class="chip active" data-hz="1000">1 kHz</button>
+            <button class="chip" data-hz="4000">4 kHz</button>
+            <button class="chip" data-hz="10000">10 kHz</button>
+          </div>
+          <div class="sine-row">
+            <input id="inpSineFreq" type="number" class="input mono-input" min="20" max="20000" value="1000" />
+            <input id="rngSineGain" type="range" min="-40" max="0" step="1" value="-9" class="slider" title="Reference Tone Level" />
+            <button id="btnSineToggle" class="btn btn-sm-h">Play Tone</button>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- MUSIC & REFERENCE TRACK PLAYER -->
+    <section class="player-cabinet" id="playerDropZone">
+      <header class="player-header">
+        <div class="player-title-row">
+          <span class="tag">MUSIC &amp; REFERENCE PLAYER</span>
+          <span class="library-stats" id="valLibraryStats">0 tracks loaded</span>
+        </div>
+
+        <div class="player-upload-actions">
+          <input id="fileAudioInput" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.webm" multiple style="display:none;" />
+          <button id="btnUploadTracks" class="btn btn-primary">+ Upload Audio Files</button>
+          <button id="btnClearUploads" class="btn" title="Remove all locally uploaded audio files from this PC">Clear Uploads</button>
+        </div>
+      </header>
+
+      <!-- Now Playing & Transport Bar -->
+      <div class="now-playing-deck">
+        <div class="np-info-row">
+          <div class="np-track-meta">
+            <div class="np-title" id="npTitle">No Track Selected</div>
+            <div class="np-sub" id="npSub">Select a track from the playlist or upload MP3 / WAV / FLAC / M4A files</div>
+          </div>
+          <div class="np-badge-wrap">
+            <span class="source-badge" id="npSourceBadge" style="display:none;">LIBRARY</span>
+          </div>
+        </div>
+
+        <div class="scrub-row">
+          <span class="time-label" id="valTrackElapsed">00:00</span>
+          <input id="rngTrackSeek" type="range" min="0" max="1000" value="0" class="slider slider-seek" disabled />
+          <span class="time-label" id="valTrackDuration">00:00</span>
+        </div>
+
+        <div class="transport-row">
+          <div class="transport-btns">
+            <button id="btnTrackPrev" class="btn btn-transport" title="Previous Track">⏮</button>
+            <button id="btnTrackPlayPause" class="btn btn-primary btn-transport-main" title="Play / Pause">▶ Play</button>
+            <button id="btnTrackStop" class="btn btn-transport" title="Stop Track">■</button>
+            <button id="btnTrackNext" class="btn btn-transport" title="Next Track">⏭</button>
+            <button id="btnTrackLoop" class="btn btn-loop" title="Cycle Loop Mode: Off / Loop Track / Loop Playlist">Loop: Off</button>
+          </div>
+
+          <div class="track-vol-box">
+            <label for="rngTrackVol">Player Level</label>
+            <input id="rngTrackVol" type="range" min="0" max="100" step="1" value="85" class="slider" />
+            <span class="mono-xs" id="valTrackVol">85%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Playlist Queue -->
+      <div class="playlist-wrap">
+        <div class="playlist-filter-bar">
+          <div class="playlist-tabs" id="playlistTabs">
+            <button class="ptab active" data-filter="all">All Tracks</button>
+            <button class="ptab" data-filter="library">Shared Library</button>
+            <button class="ptab" data-filter="uploaded">My Uploads</button>
+          </div>
+          <span class="drop-hint">Tip: Drag &amp; drop audio files anywhere on this player to upload</span>
+        </div>
+
+        <div class="playlist-list" id="playlistList">
+          <div class="playlist-empty">
+            No tracks yet. Click <strong>+ Upload Audio Files</strong> (or drag &amp; drop MP3/WAV/FLAC/M4A files here), or send song files in chat to bundle them into the shared toolkit library.
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="audio_engine.js"></script>
+  <script src="player_store.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
