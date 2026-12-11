@@ -297,6 +297,7 @@
 
     const iframe = document.createElement("iframe");
     iframe.className = "module-frame";
+    iframe.allow = "microphone; autoplay";
     iframe.src = `/modules/${encodeURIComponent(mod.id)}/${mod.entry}?v=${Date.now()}`;
     iframe.setAttribute("title", mod.name);
     document.getElementById("moduleFrames").appendChild(iframe);

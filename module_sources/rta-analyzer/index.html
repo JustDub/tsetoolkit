@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Venue RTA Analyzer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="page">
+    <!-- Input Device, Venue & DSP Control Bar -->
+    <section class="control-deck">
+      <div class="deck-row">
+        <div class="field col-device">
+          <label for="selDevice">Audio Input Device (Measurement Mic / Interface)</label>
+          <div class="input-group">
+            <select id="selDevice" class="select"></select>
+            <button id="btnRefreshDevices" class="btn btn-icon" title="Refresh audio input devices">↻</button>
+          </div>
+        </div>
+
+        <div class="field col-venue">
+          <label for="selVenue">Sports Venue Profile</label>
+          <select id="selVenue" class="select"></select>
+        </div>
+
+        <div class="field col-res">
+          <label for="selResolution">RTA Band Resolution</label>
+          <select id="selResolution" class="select">
+            <option value="3" selected>1/3 Octave (31-Band ISO GEQ)</option>
+            <option value="6">1/6 Octave (61-Band)</option>
+            <option value="12">1/12 Octave (120-Band High-Res)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="deck-row">
+        <div class="field col-weight">
+          <label for="selWeighting">Weighting</label>
+          <select id="selWeighting" class="select">
+            <option value="Z" selected>Z-Weight (Flat)</option>
+            <option value="A">A-Weight (dBA)</option>
+            <option value="C">C-Weight (dBC)</option>
+          </select>
+        </div>
+
+        <div class="field col-speed">
+          <label for="selSpeed">Response</label>
+          <select id="selSpeed" class="select">
+            <option value="fast">Fast (125 ms)</option>
+            <option value="medium" selected>Medium (300 ms)</option>
+            <option value="slow">Slow (1.0 s)</option>
+          </select>
+        </div>
+
+        <div class="field col-sens">
+          <label for="selSensitivity">Feedback Sensitivity</label>
+          <select id="selSensitivity" class="select">
+            <option value="high">High (+7 dB Ring)</option>
+            <option value="normal" selected>Normal (+9.5 dB Ring)</option>
+            <option value="strict">Strict (+12 dB Ring)</option>
+          </select>
+        </div>
+
+        <div class="col-actions">
+          <button id="btnSimulate" class="btn" title="Simulate stadium audio with feedback rings and room resonances">Simulate Venue</button>
+          <button id="btnStart" class="btn btn-primary">Start Mic RTA</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Meters Strip -->
+    <section class="meters-strip">
+      <div class="meter-card" id="cardLevel">
+        <div class="meter-label">
+          <span>Input Level (RMS)</span>
+          <span class="clip-pill" id="clipPill">CLIP</span>
+        </div>
+        <div class="meter-val" id="valRms">-∞ dBFS</div>
+        <div class="meter-sub" id="valPeak">Peak: -∞ dBFS</div>
+      </div>
+
+      <div class="meter-card" id="cardDomFreq">
+        <div class="meter-label"><span>Dominant Peak</span></div>
+        <div class="meter-val" id="valDomFreq">—</div>
+        <div class="meter-sub" id="valDomBand">ISO Band: —</div>
+      </div>
+
+      <div class="meter-card" id="cardFeedback">
+        <div class="meter-label"><span>Active Feedback Rings</span></div>
+        <div class="meter-val" id="valFeedbackCount">0</div>
+        <div class="meter-sub" id="valFeedbackTop">No ringing detected</div>
+      </div>
+
+      <div class="meter-card" id="cardClarity">
+        <div class="meter-label"><span>PA Vocal Clarity</span></div>
+        <div class="meter-val" id="valClarity">—</div>
+        <div class="meter-sub" id="valClaritySub">1–4 kHz vs Low-Mid</div>
+      </div>
+    </section>
+
+    <!-- Main Real-Time RTA Graph -->
+    <section class="rta-cabinet">
+      <div class="rta-header">
+        <div class="rta-title-row">
+          <span class="rta-tag">FORMETCO VENUE RTA</span>
+          <span class="status-pill" id="statusPill">
+            <span class="status-dot"></span>
+            <span id="statusText">Idle</span>
+          </span>
+          <span style="font-family:var(--mono);font-size:11.5px;color:var(--muted);" id="dspSpecs">FFT: 8192 pts • Raw Mic (AEC/AGC/NS Off)</span>
+        </div>
+
+        <div class="rta-toggles">
+          <button id="btnToggleFft" class="btn btn-sm btn-active">FFT Trace</button>
+          <button id="btnToggleTarget" class="btn btn-sm btn-active">Venue Target</button>
+          <button id="btnTogglePeak" class="btn btn-sm btn-active">Peak Hold</button>
+          <button id="btnToggleSpectro" class="btn btn-sm">Spectrogram</button>
+          <button id="btnFreeze" class="btn btn-sm">Freeze</button>
+          <button id="btnResetPeaks" class="btn btn-sm">Reset Peaks</button>
+        </div>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="rtaCanvas"></canvas>
+        <div class="hover-readout" id="hoverReadout"></div>
+      </div>
+
+      <div class="spectrogram-wrap" id="spectroWrap">
+        <canvas id="spectroCanvas"></canvas>
+      </div>
+
+      <div class="rta-legend">
+        <div class="legend-items">
+          <span><span class="legend-dot" style="background:#22e564"></span>Clean Level</span>
+          <span><span class="legend-dot" style="background:#ffb000"></span>Peak Hold / High Energy</span>
+          <span><span class="legend-dot" style="background:#ff3131"></span>Feedback / Problem Frequency</span>
+          <span><span class="legend-dot" style="background:#38bdf8"></span>Venue Target Curve</span>
+        </div>
+        <span id="sampleRateInfo">20 Hz — 20 kHz Logarithmic</span>
+      </div>
+    </section>
+
+    <!-- Problem Frequencies & Caught Feedback Action Panel -->
+    <section class="analysis-grid">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">
+            <span>Problem Frequencies &amp; EQ Recommendations</span>
+            <span class="count-pill" id="activeIssuesCount">0</span>
+          </h3>
+          <button id="btnExportReport" class="btn btn-sm">Export EQ Report</button>
+        </div>
+        <div class="card-body" id="activeIssuesList">
+          <div class="venue-box" id="venueAdviceBox"></div>
+          <div class="empty-note">Start your microphone (or click <strong>Simulate Venue</strong>) to analyze live room acoustics and detect feedback or harsh/muddy frequencies.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">
+            <span>Caught Feedback Ring Log</span>
+            <span class="count-pill" id="ringLogCount">0</span>
+          </h3>
+          <div style="display:flex;gap:6px;">
+            <button id="btnCopyRings" class="btn btn-sm">Copy</button>
+            <button id="btnClearRings" class="btn btn-sm">Clear</button>
+          </div>
+        </div>
+        <div class="card-body" id="ringHistoryList">
+          <div class="empty-note">Sustained narrow-band feedback rings will be locked and logged here with their exact Hz and nearest 31-band GEQ frequency so you can notch them out even after pulling the fader.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="venues.js"></script>
+  <script src="dsp.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
