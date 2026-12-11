@@ -1,7 +1,7 @@
 {
   "name": "Formetco TSE Toolkit \u2014 Official GitHub Registry",
   "repository": "https://github.com/JustDub/tsetoolkit",
-  "updatedAt": "2026-12-11T02:33:35Z",
+  "updatedAt": "2026-12-11T02:49:31Z",
   "modules": [
     {
       "id": "audio-test-suite",
@@ -69,6 +69,41 @@
       "downloadUrl": "packages/ip-scanner-v1.1.0.zip",
       "sha256": "b323496f35b4f32b051e922703b5cf56df846ed7821947dc6814d5dc9ae838a3",
       "publishedAt": "2026-12-11T01:47:39Z"
+    },
+    {
+      "id": "novastar-diagnostics",
+      "name": "NovaStar Diagnostics",
+      "version": "1.0.0",
+      "description": "Discover and troubleshoot NovaStar LED processors (VX, MCTRL, COEX MX, H-Series): trigger mapping, send test patterns, inspect board layouts, active/inactive I/O, brightness, Read/Send Hardware, and power/thermal telemetry with 4K JPG export.",
+      "category": "LED & Video Systems",
+      "author": "Formetco TSE",
+      "icon": "icon.svg",
+      "tags": [
+        "novastar",
+        "led",
+        "vx1000",
+        "vx600",
+        "vx400",
+        "mctrl4k",
+        "mx40",
+        "coex",
+        "mapping",
+        "test pattern",
+        "brightness",
+        "cabinet",
+        "thermal"
+      ],
+      "permissions": [
+        "shell",
+        "network",
+        "storage",
+        "files",
+        "clipboard"
+      ],
+      "minToolkitVersion": "1.0.0",
+      "downloadUrl": "packages/novastar-diagnostics-v1.0.0.zip",
+      "sha256": "c8db3b5772273821dd6626567fc81013713072ebd923e5a567e4344368daa580",
+      "publishedAt": "2026-12-11T02:49:31Z"
     },
     {
       "id": "rf-analyzer",

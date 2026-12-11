@@ -1,0 +1,970 @@
+/**
+ * Formetco TSE — NovaStar Diagnostics & Control Workbench Controller
+ */
+(function () {
+  "use strict";
+
+  const Engine = window.NovaStarEngine;
+  const BoardCanvas = window.NovaStarBoardCanvas;
+
+  const state = {
+    adapters: [],
+    selectedAlias: "",
+    scanning: false,
+    abortScan: false,
+    processors: [],
+    selectedProcId: null,
+    activeTab: "controls",
+    overlayMode: "topology", // topology | mapping | thermal | power
+    selectedCabId: null,
+    pollTimerId: null,
+    schoolLogoDataUrl: "",
+    schoolLogoName: "",
+    logs: [],
+  };
+
+  // --- DOM ---
+  const selAdapter = document.getElementById("selAdapter");
+  const btnRefreshNics = document.getElementById("btnRefreshNics");
+  const inpStartIp = document.getElementById("inpStartIp");
+  const inpEndIp = document.getElementById("inpEndIp");
+  const inpDirectIp = document.getElementById("inpDirectIp");
+  const btnDirectConnect = document.getElementById("btnDirectConnect");
+  const inpSiteName = document.getElementById("inpSiteName");
+  const schoolLogoPreview = document.getElementById("schoolLogoPreview");
+  const btnPickSchoolLogo = document.getElementById("btnPickSchoolLogo");
+  const btnClearSchoolLogo = document.getElementById("btnClearSchoolLogo");
+  const btnScanProcessors = document.getElementById("btnScanProcessors");
+  const btnSimulate = document.getElementById("btnSimulate");
+  const btnExportReport = document.getElementById("btnExportReport");
+  const scanProgressWrap = document.getElementById("scanProgressWrap");
+  const scanProgressFill = document.getElementById("scanProgressFill");
+
+  const valFleetCount = document.getElementById("valFleetCount");
+  const valScanStatus = document.getElementById("valScanStatus");
+  const fleetList = document.getElementById("fleetList");
+  const workbenchEmpty = document.getElementById("workbenchEmpty");
+  const workbenchActive = document.getElementById("workbenchActive");
+
+  // Workbench Header & Vitals
+  const procName = document.getElementById("procName");
+  const procProtoBadge = document.getElementById("procProtoBadge");
+  const procStateBadge = document.getElementById("procStateBadge");
+  const procMetaLine = document.getElementById("procMetaLine");
+  const btnReadHardware = document.getElementById("btnReadHardware");
+  const btnSendHardware = document.getElementById("btnSendHardware");
+  const btnSaveFlash = document.getElementById("btnSaveFlash");
+
+  const vitDisplayMode = document.getElementById("vitDisplayMode");
+  const vitMappingState = document.getElementById("vitMappingState");
+  const vitBrightness = document.getElementById("vitBrightness");
+  const vitNits = document.getElementById("vitNits");
+  const vitActiveInput = document.getElementById("vitActiveInput");
+  const vitInputRes = document.getElementById("vitInputRes");
+  const vitOutputs = document.getElementById("vitOutputs");
+  const vitCabinets = document.getElementById("vitCabinets");
+  const vitTempCard = document.getElementById("vitTempCard");
+  const vitTemp = document.getElementById("vitTemp");
+  const vitTempSub = document.getElementById("vitTempSub");
+  const vitPowerCard = document.getElementById("vitPowerCard");
+  const vitPower = document.getElementById("vitPower");
+  const vitVoltage = document.getElementById("vitVoltage");
+
+  // Tab 1 Controls
+  const tagDirtyState = document.getElementById("tagDirtyState");
+  const btnToggleMapping = document.getElementById("btnToggleMapping");
+  const rngBrightness = document.getElementById("rngBrightness");
+  const valBrightnessReadout = document.getElementById("valBrightnessReadout");
+  const selGamma = document.getElementById("selGamma");
+  const selColorTemp = document.getElementById("selColorTemp");
+  const btnSaveConfigBackup = document.getElementById("btnSaveConfigBackup");
+  const btnLoadConfigBackup = document.getElementById("btnLoadConfigBackup");
+  const valActivePattern = document.getElementById("valActivePattern");
+  const rngGridWidth = document.getElementById("rngGridWidth");
+  const rngMoveSpeed = document.getElementById("rngMoveSpeed");
+
+  // Tab 2 Layout
+  const boardCanvas = document.getElementById("boardCanvas");
+  const valBoardResolution = document.getElementById("valBoardResolution");
+  const cabinetInspectorBody = document.getElementById("cabinetInspectorBody");
+  const inpLayCols = document.getElementById("inpLayCols");
+  const inpLayRows = document.getElementById("inpLayRows");
+  const inpCabW = document.getElementById("inpCabW");
+  const inpCabH = document.getElementById("inpCabH");
+  const selLayRouting = document.getElementById("selLayRouting");
+  const btnApplyLayout = document.getElementById("btnApplyLayout");
+
+  // Tab 3 I/O
+  const valInputsSummary = document.getElementById("valInputsSummary");
+  const valOutputsSummary = document.getElementById("valOutputsSummary");
+  const inputsList = document.getElementById("inputsList");
+  const outputsList = document.getElementById("outputsList");
+
+  // Tab 4 Telemetry
+  const chassisVitalsRow = document.getElementById("chassisVitalsRow");
+  const selPollInterval = document.getElementById("selPollInterval");
+  const btnRefreshTelemetry = document.getElementById("btnRefreshTelemetry");
+  const valTelemetrySummary = document.getElementById("valTelemetrySummary");
+  const telemetryTableBody = document.getElementById("telemetryTableBody");
+
+  // Tab 5 Console
+  const inpRawHex = document.getElementById("inpRawHex");
+  const btnSendRawHex = document.getElementById("btnSendRawHex");
+  const btnClearConsole = document.getElementById("btnClearConsole");
+  const consoleLog = document.getElementById("consoleLog");
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function selectedAdapter() {
+    return state.adapters.find((a) => a.alias === state.selectedAlias) || state.adapters[0] || null;
+  }
+
+  function currentProc() {
+    return state.processors.find((p) => p.id === state.selectedProcId) || null;
+  }
+
+  function addLog(type, text) {
+    const ts = new Date().toLocaleTimeString();
+    state.logs.push({ ts, type, text });
+    if (state.logs.length > 250) state.logs.shift();
+    renderConsole();
+  }
+
+  function renderConsole() {
+    consoleLog.innerHTML = state.logs
+      .map((l) => `<div class="log-line log-${esc(l.type)}">[${esc(l.ts)}] ${esc(l.text)}</div>`)
+      .join("");
+    consoleLog.scrollTop = consoleLog.scrollHeight;
+  }
+
+  // --- Adapter Discovery ---
+
+  async function refreshAdapters(showToast = false) {
+    try {
+      const list = await Engine.listNetworkAdapters();
+      state.adapters = list || [];
+      if (!state.adapters.length) {
+        selAdapter.innerHTML = `<option value="">No network adapters detected</option>`;
+        state.selectedAlias = "";
+      } else {
+        if (!state.adapters.some((a) => a.alias === state.selectedAlias)) {
+          const pref = state.adapters.find((a) => a.status === "Up" && a.ip) || state.adapters[0];
+          state.selectedAlias = pref.alias;
+        }
+        selAdapter.innerHTML = state.adapters
+          .map((a) => {
+            const ipStr = a.ip ? `${a.ip}/${a.prefix}` : "No IPv4";
+            const label = `${a.alias} — ${ipStr} (${a.status}${a.linkSpeed ? ` ${a.linkSpeed}` : ""})`;
+            return `<option value="${esc(a.alias)}" ${a.alias === state.selectedAlias ? "selected" : ""}>${esc(label)}</option>`;
+          })
+          .join("");
+      }
+      applyAdapterSubnet();
+      if (showToast) toolkit.app.toast(`Detected ${state.adapters.length} network adapter(s).`, "info");
+    } catch (e) {
+      toolkit.app.toast(`Adapter lookup failed: ${e.message}`, "error");
+    }
+  }
+
+  function applyAdapterSubnet() {
+    const nic = selectedAdapter();
+    if (nic && nic.ip) {
+      inpStartIp.value = nic.subnetStart;
+      inpEndIp.value = nic.subnetEnd;
+    }
+  }
+
+  // --- NovaStar Processor Network Discovery ---
+
+  async function scanForNovaStar() {
+    if (state.scanning) {
+      state.abortScan = true;
+      btnScanProcessors.disabled = true;
+      btnScanProcessors.textContent = "Stopping...";
+      return;
+    }
+
+    let allIps;
+    try {
+      allIps = Engine.expandIpRange(inpStartIp.value.trim(), inpEndIp.value.trim(), 512);
+    } catch (e) {
+      toolkit.app.toast(e.message, "warning", 4500);
+      return;
+    }
+
+    const nic = selectedAdapter();
+    state.scanning = true;
+    state.abortScan = false;
+    state.processors = state.processors.filter((p) => !p.simulated);
+    btnScanProcessors.textContent = "Stop Scan";
+    scanProgressWrap.classList.add("visible");
+    scanProgressFill.style.width = "4%";
+    valScanStatus.textContent = "Phase 1: UDP 3800 NovaStar broadcast discovery...";
+    addLog("info", `Starting NovaStar scan on ${nic ? `${nic.alias} (${nic.ip})` : "default interface"}: ${inpStartIp.value} – ${inpEndIp.value}`);
+    toolkit.app.setTabBadge("SCAN");
+
+    const seenIps = new Set();
+    const registerProcessor = (proc) => {
+      if (!proc) return;
+      const idx = state.processors.findIndex((p) => p.ip === proc.ip && p.port === proc.port);
+      if (idx >= 0) state.processors[idx] = proc;
+      else state.processors.push(proc);
+      if (!state.selectedProcId) state.selectedProcId = proc.id;
+      renderFleet();
+      renderWorkbench();
+    };
+
+    try {
+      // Phase 1: UDP 3800 Broadcast
+      const udpHits = await Engine.udpBroadcastDiscover(nic?.ip || "");
+      for (const hit of udpHits) {
+        if (hit.ip && !seenIps.has(hit.ip)) {
+          seenIps.add(hit.ip);
+          addLog("rx", `UDP 3800 discovery reply from ${hit.ip}: ${hit.raw}`);
+          const proc = await Engine.probeSingleProcessor(hit.ip, null, "", addLog);
+          registerProcessor(proc);
+        }
+      }
+
+      // Phase 2: Async Subnet TCP Scan on NovaStar ports (8001, 5200, 15200)
+      const chunkSize = 32;
+      for (let i = 0; i < allIps.length; i += chunkSize) {
+        if (state.abortScan) break;
+        const chunk = allIps.slice(i, i + chunkSize);
+        const pct = Math.round(((i + chunk.length) / allIps.length) * 100);
+        scanProgressFill.style.width = `${pct}%`;
+        valScanStatus.textContent = `Phase 2: Probing NovaStar ports (${pct}% — ${i + chunk.length}/${allIps.length} IPs)...`;
+
+        const candidates = await Engine.scanSubnetChunkForNovaStar(chunk);
+        for (const cand of candidates) {
+          if (state.abortScan) break;
+          if (!cand.ip || seenIps.has(cand.ip)) continue;
+          seenIps.add(cand.ip);
+          const openPorts = Array.isArray(cand.openPorts) ? cand.openPorts : [cand.openPorts];
+          addLog("info", `NovaStar port hit at ${cand.ip} (ports: ${openPorts.join(", ")}) — handshaking...`);
+          const proc = await Engine.probeSingleProcessor(cand.ip, openPorts, cand.mac || "", addLog);
+          registerProcessor(proc);
+        }
+      }
+
+      valScanStatus.textContent = state.processors.length
+        ? `Scan complete — ${state.processors.length} NovaStar processor(s) online`
+        : "Scan complete — 0 NovaStar processors found on this subnet";
+      toolkit.app.toast(
+        state.processors.length
+          ? `Found ${state.processors.length} NovaStar processor(s)!`
+          : "No NovaStar processors responded on this range. Try Direct Connect IP or Simulate Fleet.",
+        state.processors.length ? "success" : "warning",
+        4000
+      );
+    } catch (e) {
+      addLog("err", `Scan error: ${e.message}`);
+      toolkit.app.toast(`Scan error: ${e.message}`, "error", 5000);
+    } finally {
+      state.scanning = false;
+      state.abortScan = false;
+      btnScanProcessors.disabled = false;
+      btnScanProcessors.textContent = "Scan for NovaStar";
+      scanProgressWrap.classList.remove("visible");
+      toolkit.app.setTabBadge(state.processors.length ? String(state.processors.length) : "");
+    }
+  }
+
+  async function directConnectIp() {
+    const ip = inpDirectIp.value.trim();
+    if (Engine.ipToInt(ip) === null) {
+      toolkit.app.toast("Enter a valid IPv4 address (e.g. 192.168.0.10).", "warning");
+      return;
+    }
+    btnDirectConnect.disabled = true;
+    btnDirectConnect.textContent = "Probing...";
+    addLog("info", `Direct probing NovaStar ports (8001, 5200, 15200) on ${ip}...`);
+    try {
+      const proc = await Engine.probeSingleProcessor(ip, [8001, 5200, 15200], "", addLog);
+      if (!proc) {
+        toolkit.app.toast(`No NovaStar processor responded on ${ip} (checked ports 8001, 5200, 15200).`, "warning", 4500);
+        return;
+      }
+      const idx = state.processors.findIndex((p) => p.ip === proc.ip && p.port === proc.port);
+      if (idx >= 0) state.processors[idx] = proc;
+      else state.processors.unshift(proc);
+      state.selectedProcId = proc.id;
+      renderFleet();
+      renderWorkbench();
+      toolkit.app.toast(`Connected to ${proc.model} at ${ip}:${proc.port}!`, "success");
+    } catch (e) {
+      toolkit.app.toast(`Direct connect failed: ${e.message}`, "error");
+    } finally {
+      btnDirectConnect.disabled = false;
+      btnDirectConnect.textContent = "Connect";
+    }
+  }
+
+  function loadSimulatedFleet() {
+    state.processors = Engine.buildSimulatedFleet();
+    state.selectedProcId = state.processors[0].id;
+    state.selectedCabId = state.processors[0].cabinets[0]?.id || null;
+    valScanStatus.textContent = "Simulation Mode — 3 stadium NovaStar processors loaded";
+    addLog("info", "Loaded simulated stadium NovaStar fleet (VX1000, MX40 Pro COEX, MCTRL4K).");
+    renderFleet();
+    renderWorkbench();
+    toolkit.app.setTabBadge("SIM");
+    toolkit.app.toast("Loaded 3 simulated NovaStar processors (VX1000, MX40 Pro, MCTRL4K).", "info");
+  }
+
+  // --- Render Fleet Rail ---
+
+  function renderFleet() {
+    valFleetCount.textContent = `${state.processors.length} Found`;
+    if (!state.processors.length) {
+      fleetList.innerHTML = `
+        <div class="fleet-empty">
+          No NovaStar processors discovered yet.<br /><br />
+          Click <strong>Scan for NovaStar</strong> (scans UDP 3800 + TCP 5200 / 15200 / 8001), enter a <strong>Direct Connect IP</strong>, or click <strong>Simulate Fleet</strong> to preview all diagnostics.
+        </div>
+      `;
+      return;
+    }
+
+    fleetList.innerHTML = state.processors
+      .map((p) => {
+        const activeOut = (p.outputs || []).filter((o) => o.active).length;
+        const peakT = (p.cabinets || []).reduce((m, c) => Math.max(m, c.tempC || 0), p.chassis?.boardTempC || 0);
+        return `
+          <div class="fleet-item ${p.id === state.selectedProcId ? "selected" : ""}" data-proc-id="${esc(p.id)}">
+            <div class="fleet-item-top">
+              <span class="fleet-model">${esc(p.model)}</span>
+              <span class="fleet-status-dot"></span>
+            </div>
+            <div class="fleet-ip">${esc(p.ip)}:${p.port} • ${esc(p.protocol === "coex" ? "COEX" : "Mars/VX")}</div>
+            <div class="fleet-sub">
+              <span>${p.layout.totalW}×${p.layout.totalH} (${activeOut}P)</span>
+              <span>${p.brightnessPct}% • ${peakT.toFixed(0)}°C</span>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    fleetList.querySelectorAll(".fleet-item").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.selectedProcId = el.getAttribute("data-proc-id");
+        const p = currentProc();
+        state.selectedCabId = p?.cabinets?.[0]?.id || null;
+        renderFleet();
+        renderWorkbench();
+      });
+    });
+  }
+
+  // --- Render Active Processor Workbench ---
+
+  function renderWorkbench() {
+    const proc = currentProc();
+    if (!proc) {
+      workbenchEmpty.style.display = "block";
+      workbenchActive.style.display = "none";
+      return;
+    }
+
+    workbenchEmpty.style.display = "none";
+    workbenchActive.style.display = "block";
+
+    // Banner
+    procName.textContent = proc.name;
+    procProtoBadge.textContent = proc.protocolLabel;
+    procStateBadge.textContent = proc.simulated ? "SIMULATED" : "ONLINE";
+    procStateBadge.className = proc.simulated ? "state-badge sim" : "state-badge";
+    procMetaLine.textContent = `IP ${proc.ip}:${proc.port}  •  MAC ${proc.mac || "—"}  •  FW ${proc.firmware}  •  SN ${proc.serial || "—"}`;
+
+    // Vitals Strip
+    const activeIn = (proc.inputs || []).find((i) => i.selected) || (proc.inputs || []).find((i) => i.active);
+    const activeOuts = (proc.outputs || []).filter((o) => o.active);
+    const peakTemp = (proc.cabinets || []).reduce((m, c) => Math.max(m, c.tempC || 0), proc.chassis.boardTempC);
+    const minVolt = (proc.cabinets || []).reduce((m, c) => Math.min(m, c.voltage || 5), 5.0);
+    const totalW = (proc.cabinets || []).reduce((a, c) => a + (c.powerW || 0), 0);
+
+    vitDisplayMode.textContent = proc.testPattern !== "off"
+      ? `Pattern: ${proc.testPattern.toUpperCase()}`
+      : proc.displayMode.toUpperCase();
+    vitMappingState.textContent = proc.mappingEnabled ? "Mapping: ACTIVE (ON)" : "Mapping: OFF";
+    vitBrightness.textContent = `${proc.brightnessPct}%`;
+    vitNits.textContent = `~${Math.round((proc.brightnessPct / 100) * (proc.maxNits || 1200))} nits`;
+    vitActiveInput.textContent = activeIn ? activeIn.name : "No Signal";
+    vitInputRes.textContent = activeIn && activeIn.active ? `${activeIn.res} @ ${activeIn.hz}` : "Inactive";
+    vitOutputs.textContent = `${activeOuts.length} / ${(proc.outputs || []).length} Active`;
+    vitCabinets.textContent = `${proc.cabinets.length} Cabinets (${proc.layout.totalW}×${proc.layout.totalH})`;
+    vitTemp.textContent = `${proc.chassis.boardTempC.toFixed(1)}°C / ${peakTemp.toFixed(1)}°C`;
+    vitTempSub.textContent = `FPGA ${proc.chassis.fpgaTempC.toFixed(1)}°C • Fan ${proc.chassis.fanRpm} RPM`;
+    vitTempCard.className = peakTemp >= 60 ? "vital-card crit" : peakTemp >= 52 ? "vital-card warn" : "vital-card";
+    vitPower.textContent = `${(totalW / 1000).toFixed(2)} kW`;
+    vitVoltage.textContent = `Min Cab ${minVolt.toFixed(2)}V • +5V ${proc.chassis.voltage5V.toFixed(2)}V`;
+    vitPowerCard.className = minVolt < 4.75 ? "vital-card crit" : minVolt < 4.85 ? "vital-card warn" : "vital-card";
+
+    // Tab 1: Controls, Mapping, Brightness & Test Patterns
+    tagDirtyState.style.display = proc.dirty ? "inline-block" : "none";
+    btnToggleMapping.textContent = proc.mappingEnabled ? "Mapping ACTIVE (Click to Stop)" : "Trigger Mapping: OFF";
+    btnToggleMapping.className = proc.mappingEnabled ? "btn btn-mapping active" : "btn btn-mapping";
+
+    document.querySelectorAll("#displayModeBtns .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-mode") === proc.displayMode && proc.testPattern === "off");
+    });
+
+    rngBrightness.value = String(proc.brightnessPct);
+    const brByte = Math.round((proc.brightnessPct / 100) * 255);
+    valBrightnessReadout.textContent = `${proc.brightnessPct}% (${brByte} / 255)`;
+    selGamma.value = String(proc.gamma || 2.8);
+    selColorTemp.value = String(proc.colorTemp || 6500);
+
+    valActivePattern.textContent = Engine.MARS_TEST_PATTERNS[proc.testPattern]?.label || "Off (Live Signal)";
+    document.querySelectorAll("#patternGrid .pat-tile").forEach((t) => {
+      t.classList.toggle("active", t.getAttribute("data-pattern") === proc.testPattern);
+    });
+
+    // Tab 2: Board Layout & Inspector
+    valBoardResolution.textContent = `Canvas: ${proc.layout.totalW} × ${proc.layout.totalH} px  •  ${proc.cabinets.length} Cabinets`;
+    inpLayCols.value = String(proc.layout.cols);
+    inpLayRows.value = String(proc.layout.rows);
+    inpCabW.value = String(proc.layout.cabW);
+    inpCabH.value = String(proc.layout.cabH);
+    selLayRouting.value = proc.layout.routing || "row_snake_tl";
+    renderBoardCanvas();
+    renderCabinetInspector();
+
+    // Tab 3: Inputs & Outputs
+    renderIOLists(proc);
+
+    // Tab 4: Power & Thermal Telemetry
+    renderTelemetry(proc);
+  }
+
+  function renderBoardCanvas() {
+    const proc = currentProc();
+    if (!proc) return;
+    BoardCanvas.drawBoard(boardCanvas, proc, {
+      overlay: state.overlayMode,
+      selectedCabId: state.selectedCabId,
+    });
+  }
+
+  function renderCabinetInspector() {
+    const proc = currentProc();
+    const cab = proc?.cabinets?.find((c) => c.id === state.selectedCabId);
+    if (!cab) {
+      cabinetInspectorBody.innerHTML =
+        "Click any cabinet on the board layout to inspect its Ethernet port, pixel coordinates, temperature, voltage, and link status.";
+      return;
+    }
+    const tempF = (cab.tempC * 9) / 5 + 32;
+    cabinetInspectorBody.innerHTML = `
+      <div class="insp-kv"><span>Cabinet ID</span><span>${esc(cab.id)}</span></div>
+      <div class="insp-kv"><span>Ethernet Port</span><span>Port ${cab.port} (Card #${cab.cardIndex})</span></div>
+      <div class="insp-kv"><span>Grid Position</span><span>Col ${cab.col + 1}, Row ${cab.row + 1}</span></div>
+      <div class="insp-kv"><span>Pixel Origin (X, Y)</span><span>(${cab.x}, ${cab.y})</span></div>
+      <div class="insp-kv"><span>Resolution</span><span>${cab.w} × ${cab.h} px</span></div>
+      <div class="insp-kv"><span>Temperature</span><span class="${cab.tempC >= 58 ? "temp-hot" : cab.tempC >= 50 ? "temp-warn" : "temp-ok"}">${cab.tempC.toFixed(1)}°C / ${tempF.toFixed(1)}°F</span></div>
+      <div class="insp-kv"><span>Supply Voltage</span><span class="${cab.voltage < 4.75 ? "temp-hot" : "temp-ok"}">${cab.voltage.toFixed(2)} V</span></div>
+      <div class="insp-kv"><span>Est. Power Draw</span><span>${cab.powerW} W</span></div>
+      <div class="insp-kv"><span>Bit Error Rate</span><span>${esc(cab.ber)}</span></div>
+      <div class="insp-kv"><span>Card Firmware</span><span>${esc(cab.firmware)}</span></div>
+    `;
+  }
+
+  function renderIOLists(proc) {
+    const ins = proc.inputs || [];
+    const outs = proc.outputs || [];
+    const activeInCnt = ins.filter((i) => i.active).length;
+    const activeOutCnt = outs.filter((o) => o.active).length;
+    valInputsSummary.textContent = `${activeInCnt} Active • ${ins.length - activeInCnt} Inactive`;
+    valOutputsSummary.textContent = `${activeOutCnt} Active • ${outs.length - activeOutCnt} Inactive`;
+
+    inputsList.innerHTML = ins
+      .map(
+        (inp) => `
+        <div class="io-row ${inp.active ? "active" : "inactive"} ${inp.selected ? "selected-src" : ""}">
+          <div class="io-left">
+            <span class="io-name">${esc(inp.name)} ${inp.selected ? "• CURRENT" : ""}</span>
+            <span class="io-detail">${esc(inp.type)} • ${inp.active ? `${esc(inp.res)} @ ${esc(inp.hz)} (${esc(inp.depth)} ${esc(inp.hdr)})` : "No Video Signal"}</span>
+          </div>
+          <div class="io-right">
+            <span class="status-chip ${inp.active ? "on" : "off"}">${inp.active ? "ACTIVE" : "INACTIVE"}</span>
+            ${
+              !inp.selected
+                ? `<button class="btn" style="height:26px;font-size:11px;" data-select-input="${esc(inp.id)}">Select</button>`
+                : ""
+            }
+          </div>
+        </div>
+      `
+      )
+      .join("");
+
+    inputsList.querySelectorAll("[data-select-input]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-select-input");
+        await Engine.selectInputSource(proc, id, addLog);
+        renderWorkbench();
+        toolkit.app.toast(`Switched active input source.`, "success", 2000);
+      });
+    });
+
+    outputsList.innerHTML = outs
+      .map((o) => {
+        const barCls = o.loadPct > 100 ? "over" : o.loadPct >= 85 ? "high" : "";
+        return `
+          <div class="io-row ${o.active ? "active" : "inactive"}">
+            <div class="io-left">
+              <span class="io-name">${esc(o.name)}</span>
+              <span class="io-detail">${o.active ? `${o.cabinets} cabinet(s) • ${o.pixels.toLocaleString()} px (${o.loadPct}% of 650k max)` : "Unused / No Cabinets Linked"}</span>
+            </div>
+            <div class="io-right">
+              ${
+                o.active
+                  ? `<div class="load-bar"><div class="load-bar-fill ${barCls}" style="width:${Math.min(100, o.loadPct)}%"></div></div>`
+                  : ""
+              }
+              <span class="status-chip ${o.active ? "on" : "off"}">${o.active ? "ACTIVE" : "INACTIVE"}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  function renderTelemetry(proc) {
+    const c = proc.chassis;
+    const totalW = (proc.cabinets || []).reduce((a, x) => a + (x.powerW || 0), 0);
+    chassisVitalsRow.innerHTML = `
+      <div class="chassis-chip"><span>Mainboard Temp</span><strong>${c.boardTempC.toFixed(1)}°C / ${(c.boardTempC * 9 / 5 + 32).toFixed(0)}°F</strong></div>
+      <div class="chassis-chip"><span>FPGA Temp</span><strong>${c.fpgaTempC.toFixed(1)}°C</strong></div>
+      <div class="chassis-chip"><span>+5V / +12V Rails</span><strong>${c.voltage5V.toFixed(2)}V / ${c.voltage12V.toFixed(2)}V</strong></div>
+      <div class="chassis-chip"><span>Cooling Fan</span><strong>${c.fanRpm} RPM</strong></div>
+      <div class="chassis-chip"><span>Wall Power Est.</span><strong>${(totalW / 1000).toFixed(2)} kW (${(totalW / 208).toFixed(1)}A @208V)</strong></div>
+      <div class="chassis-chip"><span>Redundancy</span><strong>${esc(c.redundancy)}</strong></div>
+    `;
+
+    const alerts = (proc.cabinets || []).filter((x) => x.status !== "Healthy").length;
+    valTelemetrySummary.textContent = alerts
+      ? `${alerts} Alert / Warning Cabinet(s)`
+      : `All ${proc.cabinets.length} Receiving Cards Healthy`;
+    valTelemetrySummary.style.color = alerts ? "#ffb000" : "#22e564";
+
+    telemetryTableBody.innerHTML = (proc.cabinets || [])
+      .map((cab) => {
+        const tCls = cab.tempC >= 58 ? "temp-hot" : cab.tempC >= 50 ? "temp-warn" : "temp-ok";
+        const vCls = cab.voltage < 4.75 || cab.voltage > 5.3 ? "temp-hot" : cab.voltage < 4.85 ? "temp-warn" : "temp-ok";
+        const stCls = cab.status === "Alert" ? "temp-hot" : cab.status === "Warning" ? "temp-warn" : "temp-ok";
+        return `
+          <tr>
+            <td><strong>${esc(cab.id)}</strong></td>
+            <td>C${cab.col + 1}, R${cab.row + 1}</td>
+            <td class="${tCls}">${cab.tempC.toFixed(1)}°C (${((cab.tempC * 9) / 5 + 32).toFixed(0)}°F)</td>
+            <td class="${vCls}">${cab.voltage.toFixed(2)} V</td>
+            <td>${cab.powerW} W</td>
+            <td>${esc(cab.ber)}</td>
+            <td class="${stCls}">${esc(cab.status)}</td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+
+  // --- School / Venue Logo & 4K JPG Export ---
+
+  function mimeFromPath(filePath) {
+    const l = String(filePath || "").toLowerCase();
+    if (l.endsWith(".png")) return "image/png";
+    if (l.endsWith(".webp")) return "image/webp";
+    if (l.endsWith(".svg")) return "image/svg+xml";
+    return "image/jpeg";
+  }
+
+  function updateLogoUI() {
+    if (state.schoolLogoDataUrl) {
+      schoolLogoPreview.src = state.schoolLogoDataUrl;
+      schoolLogoPreview.style.display = "block";
+      btnClearSchoolLogo.style.display = "inline-flex";
+      btnPickSchoolLogo.textContent = state.schoolLogoName ? `Change (${state.schoolLogoName.slice(0, 12)})` : "Change Logo";
+    } else {
+      schoolLogoPreview.src = "";
+      schoolLogoPreview.style.display = "none";
+      btnClearSchoolLogo.style.display = "none";
+      btnPickSchoolLogo.textContent = "Add Logo";
+    }
+  }
+
+  async function pickSchoolLogo() {
+    try {
+      const res = await toolkit.files.openFileDialog({
+        title: "Select School / Venue Logo Image",
+        filters: ["Image Files (*.png;*.jpg;*.jpeg;*.webp;*.svg)", "All files (*.*)"],
+      });
+      if (res.canceled || !res.path) return;
+      const data = await toolkit.files.readBase64(res.path);
+      state.schoolLogoDataUrl = `data:${mimeFromPath(res.path)};base64,${data.base64}`;
+      state.schoolLogoName = res.path.split(/[\\/]/).pop() || "logo";
+      updateLogoUI();
+      toolkit.app.toast(`Added venue logo: ${state.schoolLogoName}`, "success");
+    } catch (e) {
+      toolkit.app.toast(`Could not load logo: ${e.message}`, "error");
+    }
+  }
+
+  async function export4kReport() {
+    const proc = currentProc();
+    if (!proc) {
+      toolkit.app.toast("Select a NovaStar processor first before exporting.", "warning");
+      return;
+    }
+    const siteName = inpSiteName.value.trim();
+    const now = new Date();
+    const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const safe = (siteName || proc.model).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+    try {
+      const res = await toolkit.files.saveFileDialog({
+        defaultName: `formetco-novastar-4k-${safe}-${stamp}.jpg`,
+        filters: ["JPEG Image (*.jpg;*.jpeg)", "All files (*.*)"],
+      });
+      if (res.canceled || !res.path) return;
+      const outPath = /\.(jpe?g)$/i.test(res.path) ? res.path : `${res.path}.jpg`;
+      const jpgB64 = await window.NovaStarReportExporter.renderJpegBase64({
+        moduleVersion: window.toolkit?.manifest?.version || "1.0.0",
+        siteName,
+        schoolLogoDataUrl: state.schoolLogoDataUrl,
+        timestamp: now.toLocaleString(),
+        overlayMode: state.overlayMode,
+        proc,
+      });
+      await toolkit.files.writeBase64(outPath, jpgB64);
+      toolkit.app.toast(`Exported 4K (3840x2160) NovaStar report to ${outPath}`, "success");
+    } catch (e) {
+      toolkit.app.toast(`Export failed: ${e.message}`, "error", 5000);
+    }
+  }
+
+  // --- Config Backup Export / Import ---
+
+  async function exportConfigBackup() {
+    const proc = currentProc();
+    if (!proc) return;
+    try {
+      const safe = proc.model.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const res = await toolkit.files.saveFileDialog({
+        defaultName: `novastar-backup-${safe}.json`,
+        filters: ["NovaStar Config JSON (*.json)", "All files (*.*)"],
+      });
+      if (res.canceled || !res.path) return;
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        model: proc.model,
+        brightnessPct: proc.brightnessPct,
+        gamma: proc.gamma,
+        colorTemp: proc.colorTemp,
+        layout: proc.layout,
+        cabinets: proc.cabinets,
+      };
+      await toolkit.files.writeText(res.path, JSON.stringify(payload, null, 2));
+      toolkit.app.toast(`Saved hardware config backup to ${res.path}`, "success");
+    } catch (e) {
+      toolkit.app.toast(`Backup failed: ${e.message}`, "error");
+    }
+  }
+
+  async function loadConfigBackup() {
+    const proc = currentProc();
+    if (!proc) return;
+    try {
+      const res = await toolkit.files.openFileDialog({
+        title: "Load NovaStar Config Backup (.json)",
+        filters: ["NovaStar Config JSON (*.json)", "All files (*.*)"],
+      });
+      if (res.canceled || !res.path) return;
+      const txt = await toolkit.files.readText(res.path);
+      const data = JSON.parse(txt.content);
+      if (data.brightnessPct !== undefined) proc.brightnessPct = Number(data.brightnessPct);
+      if (data.gamma !== undefined) proc.gamma = Number(data.gamma);
+      if (data.colorTemp !== undefined) proc.colorTemp = Number(data.colorTemp);
+      if (data.layout && Array.isArray(data.cabinets)) {
+        proc.layout = data.layout;
+        proc.cabinets = data.cabinets;
+      }
+      proc.dirty = true;
+      renderWorkbench();
+      toolkit.app.toast("Backup loaded — click 'Send to Hardware' to push it to the processor.", "info", 4500);
+    } catch (e) {
+      toolkit.app.toast(`Could not load backup: ${e.message}`, "error");
+    }
+  }
+
+  // --- Wire Events ---
+
+  function bindEvents() {
+    btnRefreshNics.addEventListener("click", () => refreshAdapters(true));
+    selAdapter.addEventListener("change", () => {
+      state.selectedAlias = selAdapter.value;
+      applyAdapterSubnet();
+    });
+
+    btnScanProcessors.addEventListener("click", scanForNovaStar);
+    btnDirectConnect.addEventListener("click", directConnectIp);
+    inpDirectIp.addEventListener("keydown", (e) => { if (e.key === "Enter") directConnectIp(); });
+    btnSimulate.addEventListener("click", loadSimulatedFleet);
+    btnExportReport.addEventListener("click", export4kReport);
+
+    btnPickSchoolLogo.addEventListener("click", pickSchoolLogo);
+    btnClearSchoolLogo.addEventListener("click", () => {
+      state.schoolLogoDataUrl = "";
+      state.schoolLogoName = "";
+      updateLogoUI();
+    });
+
+    // Workbench Tabs
+    document.querySelectorAll("#wbTabs .wb-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const id = tab.getAttribute("data-tab");
+        state.activeTab = id;
+        document.querySelectorAll("#wbTabs .wb-tab").forEach((t) => t.classList.toggle("active", t === tab));
+        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${id}`));
+        if (id === "layout") setTimeout(renderBoardCanvas, 20);
+      });
+    });
+
+    // Read From Hardware / Send To Hardware / Save to Flash
+    btnReadHardware.addEventListener("click", async () => {
+      const proc = currentProc();
+      if (!proc) return;
+      btnReadHardware.disabled = true;
+      try {
+        await Engine.readFromHardware(proc, addLog);
+        renderFleet();
+        renderWorkbench();
+        toolkit.app.toast(`Read live state & telemetry from ${proc.model}.`, "success");
+      } catch (e) {
+        toolkit.app.toast(`Read from hardware failed: ${e.message}`, "error", 5000);
+      } finally {
+        btnReadHardware.disabled = false;
+      }
+    });
+
+    btnSendHardware.addEventListener("click", async () => {
+      const proc = currentProc();
+      if (!proc) return;
+      btnSendHardware.disabled = true;
+      try {
+        await Engine.sendToHardware(proc, addLog);
+        renderFleet();
+        renderWorkbench();
+        toolkit.app.toast(`Sent configuration & board layout to ${proc.model}!`, "success");
+      } catch (e) {
+        toolkit.app.toast(`Send to hardware failed: ${e.message}`, "error", 5000);
+      } finally {
+        btnSendHardware.disabled = false;
+      }
+    });
+
+    btnSaveFlash.addEventListener("click", async () => {
+      const proc = currentProc();
+      if (!proc) return;
+      try {
+        await Engine.saveToFlash(proc, addLog);
+        toolkit.app.toast(`Saved configuration to ${proc.model} hardware flash.`, "success");
+      } catch (e) {
+        toolkit.app.toast(`Save to flash failed: ${e.message}`, "error");
+      }
+    });
+
+    // Tab 1: Mapping, Display Mode, Brightness, Patterns
+    btnToggleMapping.addEventListener("click", async () => {
+      const proc = currentProc();
+      if (!proc) return;
+      try {
+        await Engine.setMapping(proc, !proc.mappingEnabled, addLog);
+        renderWorkbench();
+        toolkit.app.toast(
+          proc.mappingEnabled ? "Cabinet Mapping triggered ON — port & card IDs shown on wall." : "Cabinet Mapping turned OFF.",
+          proc.mappingEnabled ? "warning" : "info"
+        );
+      } catch (e) {
+        toolkit.app.toast(`Mapping command failed: ${e.message}`, "error");
+      }
+    });
+
+    document.querySelectorAll("#displayModeBtns .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const proc = currentProc();
+        if (!proc) return;
+        const mode = btn.getAttribute("data-mode");
+        await Engine.setDisplayMode(proc, mode, addLog);
+        renderWorkbench();
+      });
+    });
+
+    rngBrightness.addEventListener("input", () => {
+      const proc = currentProc();
+      if (!proc) return;
+      proc.brightnessPct = Number(rngBrightness.value);
+      proc.dirty = true;
+      valBrightnessReadout.textContent = `${proc.brightnessPct}% (${Math.round((proc.brightnessPct / 100) * 255)} / 255)`;
+      vitBrightness.textContent = `${proc.brightnessPct}%`;
+      tagDirtyState.style.display = "inline-block";
+    });
+
+    rngBrightness.addEventListener("change", async () => {
+      const proc = currentProc();
+      if (!proc) return;
+      await Engine.setBrightness(proc, proc.brightnessPct, addLog);
+      renderFleet();
+      renderWorkbench();
+    });
+
+    document.querySelectorAll("#brightnessPresets .chip").forEach((chip) => {
+      chip.addEventListener("click", async () => {
+        const proc = currentProc();
+        if (!proc) return;
+        const val = Number(chip.getAttribute("data-br"));
+        await Engine.setBrightness(proc, val, addLog);
+        renderFleet();
+        renderWorkbench();
+      });
+    });
+
+    selGamma.addEventListener("change", () => {
+      const proc = currentProc();
+      if (!proc) return;
+      proc.gamma = Number(selGamma.value);
+      proc.dirty = true;
+      renderWorkbench();
+    });
+
+    selColorTemp.addEventListener("change", () => {
+      const proc = currentProc();
+      if (!proc) return;
+      proc.colorTemp = Number(selColorTemp.value);
+      proc.dirty = true;
+      renderWorkbench();
+    });
+
+    document.querySelectorAll("#patternGrid .pat-tile").forEach((tile) => {
+      tile.addEventListener("click", async () => {
+        const proc = currentProc();
+        if (!proc) return;
+        const pat = tile.getAttribute("data-pattern");
+        await Engine.setTestPattern(
+          proc,
+          pat,
+          { gridWidth: Number(rngGridWidth.value), moveSpeed: Number(rngMoveSpeed.value) },
+          addLog
+        );
+        renderWorkbench();
+      });
+    });
+
+    btnSaveConfigBackup.addEventListener("click", exportConfigBackup);
+    btnLoadConfigBackup.addEventListener("click", loadConfigBackup);
+
+    // Tab 2: Overlay modes, Canvas click hit-test, Layout editor
+    document.querySelectorAll("#overlayModeBtns .ov-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.overlayMode = btn.getAttribute("data-ov");
+        document.querySelectorAll("#overlayModeBtns .ov-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        renderBoardCanvas();
+      });
+    });
+
+    boardCanvas.addEventListener("click", (e) => {
+      const cab = BoardCanvas.hitTest(boardCanvas, e.clientX, e.clientY);
+      if (cab) {
+        state.selectedCabId = cab.id;
+        renderBoardCanvas();
+        renderCabinetInspector();
+      }
+    });
+
+    btnApplyLayout.addEventListener("click", () => {
+      const proc = currentProc();
+      if (!proc) return;
+      const cols = Math.max(1, Math.min(32, Number(inpLayCols.value) || 8));
+      const rows = Math.max(1, Math.min(16, Number(inpLayRows.value) || 4));
+      const cabW = Math.max(32, Math.min(1024, Number(inpCabW.value) || 256));
+      const cabH = Math.max(32, Math.min(1024, Number(inpCabH.value) || 256));
+      const routing = selLayRouting.value;
+      const totalPorts = (proc.outputs || []).length || 10;
+      const activePorts = Math.min(totalPorts, Math.max(1, Math.ceil((cols * rows * cabW * cabH) / 550000)));
+      const rebuilt = Engine.buildBoardTopology({ cols, rows, cabW, cabH, totalPorts, activePorts, routing });
+      proc.layout = rebuilt.layout;
+      proc.cabinets = rebuilt.cabinets;
+      proc.outputs = rebuilt.outputs;
+      proc.dirty = true;
+      state.selectedCabId = proc.cabinets[0]?.id || null;
+      renderFleet();
+      renderWorkbench();
+      toolkit.app.toast("Board layout updated — click 'Send to Hardware' to commit to the processor.", "info", 4000);
+    });
+
+    // Tab 4: Telemetry polling
+    btnRefreshTelemetry.addEventListener("click", async () => {
+      const proc = currentProc();
+      if (!proc) return;
+      await Engine.readFromHardware(proc, addLog);
+      renderFleet();
+      renderWorkbench();
+      toolkit.app.toast("Refreshed hardware power & thermal telemetry.", "info", 1800);
+    });
+
+    selPollInterval.addEventListener("change", () => {
+      if (state.pollTimerId) {
+        clearInterval(state.pollTimerId);
+        state.pollTimerId = null;
+      }
+      const ms = Number(selPollInterval.value) || 0;
+      if (ms > 0) {
+        state.pollTimerId = setInterval(async () => {
+          const proc = currentProc();
+          if (!proc) return;
+          await Engine.readFromHardware(proc, addLog).catch(() => {});
+          renderFleet();
+          renderWorkbench();
+        }, ms);
+      }
+    });
+
+    // Tab 5: Protocol Console Raw Frame Sender
+    btnSendRawHex.addEventListener("click", async () => {
+      const proc = currentProc();
+      if (!proc) return;
+      try {
+        await Engine.sendRawHex(proc, inpRawHex.value, addLog);
+      } catch (e) {
+        addLog("err", `Raw send error: ${e.message}`);
+        toolkit.app.toast(e.message, "error");
+      }
+    });
+
+    btnClearConsole.addEventListener("click", () => {
+      state.logs = [];
+      renderConsole();
+    });
+
+    window.addEventListener("resize", () => {
+      if (state.activeTab === "layout") renderBoardCanvas();
+    });
+  }
+
+  // --- Boot ---
+
+  async function init() {
+    bindEvents();
+    await refreshAdapters(false);
+    renderFleet();
+    renderWorkbench();
+  }
+
+  init();
+})();

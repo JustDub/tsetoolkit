@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NovaStar Diagnostics</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="page">
+    <!-- DISCOVERY, ADAPTER & 4K REPORT CONTROL DECK -->
+    <section class="control-deck">
+      <div class="deck-row">
+        <div class="field col-nic">
+          <label for="selAdapter">Network Interface (LAN / USB Ethernet / Wi-Fi)</label>
+          <div class="input-group">
+            <select id="selAdapter" class="select"></select>
+            <button id="btnRefreshNics" class="btn btn-icon" title="Refresh Windows network adapters">↻</button>
+          </div>
+        </div>
+
+        <div class="field col-range">
+          <label for="inpStartIp">Scan Subnet Range (Start IP – End IP)</label>
+          <div class="range-pair">
+            <input id="inpStartIp" type="text" class="input mono-input" value="192.168.0.1" placeholder="192.168.0.1" />
+            <span class="range-sep">–</span>
+            <input id="inpEndIp" type="text" class="input mono-input" value="192.168.0.254" placeholder="192.168.0.254" />
+          </div>
+        </div>
+
+        <div class="field col-direct">
+          <label for="inpDirectIp">Direct Connect IP (Optional)</label>
+          <div class="input-group">
+            <input id="inpDirectIp" type="text" class="input mono-input" placeholder="e.g. 192.168.0.10" />
+            <button id="btnDirectConnect" class="btn" title="Probe a specific NovaStar processor IP directly">Connect</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="deck-row">
+        <div class="field col-site">
+          <label for="inpSiteName">Site / Venue Name (for 4K Report)</label>
+          <input id="inpSiteName" type="text" class="input" placeholder="e.g. Mercer Stadium — Main Video Board" />
+        </div>
+
+        <div class="field col-logo">
+          <label>School / Venue Logo</label>
+          <div class="logo-picker">
+            <img id="schoolLogoPreview" class="school-logo-thumb" alt="Venue logo" style="display:none;" />
+            <button id="btnPickSchoolLogo" class="btn" style="flex:1;">Add Logo</button>
+            <button id="btnClearSchoolLogo" class="btn btn-icon" title="Remove venue logo" style="display:none;">×</button>
+          </div>
+        </div>
+
+        <div class="field col-actions">
+          <label>Discovery &amp; Reporting</label>
+          <div class="action-group">
+            <button id="btnScanProcessors" class="btn btn-primary">Scan for NovaStar</button>
+            <button id="btnSimulate" class="btn" title="Load a realistic stadium fleet of NovaStar processors for testing">Simulate Fleet</button>
+            <button id="btnExportReport" class="btn" title="Export 4K (3840x2160) Formetco-branded diagnostics JPG">Export 4K JPG</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="progress-bar-wrap" id="scanProgressWrap">
+        <div class="progress-bar-fill" id="scanProgressFill"></div>
+      </div>
+    </section>
+
+    <!-- MAIN SPLIT WORKSPACE: DISCOVERED PROCESSORS + SELECTED PROCESSOR WORKBENCH -->
+    <div class="workspace-grid">
+      <!-- LEFT RAIL: DISCOVERED NOVASTAR PROCESSOR FLEET -->
+      <aside class="fleet-rail">
+        <header class="rail-header">
+          <span class="tag">NOVASTAR FLEET</span>
+          <span class="fleet-count" id="valFleetCount">0 Found</span>
+        </header>
+        <div class="scan-status-line" id="valScanStatus">Select a LAN interface and click Scan for NovaStar</div>
+        <div class="fleet-list" id="fleetList">
+          <div class="fleet-empty">
+            No NovaStar processors discovered yet.<br /><br />
+            Click <strong>Scan for NovaStar</strong> (scans UDP 3800 + TCP 5200 / 15200 / 8001), enter a <strong>Direct Connect IP</strong>, or click <strong>Simulate Fleet</strong> to preview all diagnostics.
+          </div>
+        </div>
+      </aside>
+
+      <!-- RIGHT WORKBENCH: FULL PROCESSOR DIAGNOSTICS & CONTROL -->
+      <main class="workbench" id="workbench">
+        <!-- Empty State -->
+        <div class="workbench-empty" id="workbenchEmpty">
+          <div class="empty-icon">▣</div>
+          <h3>Select a NovaStar Processor</h3>
+          <p>
+            Click any discovered processor on the left to inspect its full diagnostics: trigger <strong>Cabinet Mapping</strong>, send <strong>Test Patterns</strong>, view &amp; edit <strong>Board Layouts</strong>, check <strong>Active/Inactive Inputs &amp; Outputs</strong>, adjust <strong>Brightness</strong>, <strong>Read / Send Hardware</strong>, and monitor <strong>Power &amp; Thermal</strong> levels.
+          </p>
+        </div>
+
+        <!-- Active Processor Panel -->
+        <div class="workbench-active" id="workbenchActive" style="display:none;">
+          <!-- Processor Identity & Hardware Sync Header -->
+          <header class="proc-banner">
+            <div class="proc-identity">
+              <div class="proc-title-row">
+                <h2 class="proc-name" id="procName">—</h2>
+                <span class="proto-badge" id="procProtoBadge">—</span>
+                <span class="state-badge" id="procStateBadge">ONLINE</span>
+              </div>
+              <div class="proc-meta-line" id="procMetaLine">—</div>
+            </div>
+
+            <div class="hw-sync-actions">
+              <button id="btnReadHardware" class="btn btn-hw-read" title="Pull latest configuration, board layout, brightness, I/O status, and thermal/power data from the processor">
+                ⬇ Read from Hardware
+              </button>
+              <button id="btnSendHardware" class="btn btn-primary btn-hw-send" title="Push current brightness, board layout, mapping, and settings to the processor">
+                ⬆ Send to Hardware
+              </button>
+              <button id="btnSaveFlash" class="btn" title="Save current configuration to hardware non-volatile flash memory">
+                Save to Flash
+              </button>
+            </div>
+          </header>
+
+          <!-- Quick Vitals Strip -->
+          <section class="vitals-strip">
+            <div class="vital-card">
+              <span class="vital-label">Display Mode</span>
+              <span class="vital-val" id="vitDisplayMode">Normal</span>
+              <span class="vital-sub" id="vitMappingState">Mapping: OFF</span>
+            </div>
+            <div class="vital-card">
+              <span class="vital-label">Brightness</span>
+              <span class="vital-val" id="vitBrightness">100%</span>
+              <span class="vital-sub" id="vitNits">~1200 nits</span>
+            </div>
+            <div class="vital-card">
+              <span class="vital-label">Active Input</span>
+              <span class="vital-val" id="vitActiveInput">—</span>
+              <span class="vital-sub" id="vitInputRes">—</span>
+            </div>
+            <div class="vital-card">
+              <span class="vital-label">Active Outputs</span>
+              <span class="vital-val" id="vitOutputs">—</span>
+              <span class="vital-sub" id="vitCabinets">—</span>
+            </div>
+            <div class="vital-card" id="vitTempCard">
+              <span class="vital-label">Chassis / Peak Temp</span>
+              <span class="vital-val" id="vitTemp">—</span>
+              <span class="vital-sub" id="vitTempSub">—</span>
+            </div>
+            <div class="vital-card" id="vitPowerCard">
+              <span class="vital-label">Power / Voltage</span>
+              <span class="vital-val" id="vitPower">—</span>
+              <span class="vital-sub" id="vitVoltage">—</span>
+            </div>
+          </section>
+
+          <!-- Workbench Navigation Tabs -->
+          <nav class="wb-tabs" id="wbTabs">
+            <button class="wb-tab active" data-tab="controls">Controls, Mapping &amp; Test Patterns</button>
+            <button class="wb-tab" data-tab="layout">Board Layout &amp; Topology</button>
+            <button class="wb-tab" data-tab="io">Inputs &amp; Outputs</button>
+            <button class="wb-tab" data-tab="telemetry">Power &amp; Thermal Health</button>
+            <button class="wb-tab" data-tab="console">Protocol Console</button>
+          </nav>
+
+          <!-- TAB 1: CONTROLS, MAPPING, BRIGHTNESS & TEST PATTERNS -->
+          <section class="tab-panel active" id="tab-controls">
+            <div class="controls-grid">
+              <!-- Screen State & Mapping Card -->
+              <div class="panel-card">
+                <div class="card-head">
+                  <h3>Screen Control &amp; Cabinet Mapping</h3>
+                  <span class="mini-tag" id="tagDirtyState" style="display:none;">UNSENT CHANGES</span>
+                </div>
+
+                <div class="mapping-hero">
+                  <div>
+                    <div class="hero-label">Cabinet Mapping Overlay</div>
+                    <div class="hero-desc">Displays Ethernet port # and receiving card # directly on each physical LED cabinet for wiring verification.</div>
+                  </div>
+                  <button id="btnToggleMapping" class="btn btn-mapping">Trigger Mapping: OFF</button>
+                </div>
+
+                <div class="field" style="margin-top:10px;">
+                  <label>Display Output State</label>
+                  <div class="seg-buttons" id="displayModeBtns">
+                    <button class="seg-btn active" data-mode="normal">● Normal Live Video</button>
+                    <button class="seg-btn" data-mode="freeze">❄ Freeze Frame</button>
+                    <button class="seg-btn" data-mode="blackout">■ Blackout (FTB)</button>
+                  </div>
+                </div>
+
+                <div class="brightness-block">
+                  <div class="label-row">
+                    <label for="rngBrightness">Screen Brightness</label>
+                    <span class="mono-val" id="valBrightnessReadout">80% (204 / 255)</span>
+                  </div>
+                  <input id="rngBrightness" type="range" min="0" max="100" step="1" value="80" class="slider" />
+                  <div class="preset-chips" id="brightnessPresets">
+                    <button class="chip" data-br="0">0%</button>
+                    <button class="chip" data-br="15">15%</button>
+                    <button class="chip" data-br="30">30%</button>
+                    <button class="chip" data-br="50">50%</button>
+                    <button class="chip" data-br="75">75%</button>
+                    <button class="chip" data-br="100">100%</button>
+                  </div>
+                </div>
+
+                <div class="color-row">
+                  <div class="field">
+                    <label for="selGamma">Gamma</label>
+                    <select id="selGamma" class="select">
+                      <option value="2.2">2.2 (Standard)</option>
+                      <option value="2.4">2.4 (Broadcast)</option>
+                      <option value="2.6">2.6 (High Contrast)</option>
+                      <option value="2.8" selected>2.8 (NovaStar LED Default)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="selColorTemp">Color Temperature</label>
+                    <select id="selColorTemp" class="select">
+                      <option value="6500" selected>6500K (D65 Standard)</option>
+                      <option value="5600">5600K (Warm Daylight)</option>
+                      <option value="7500">7500K (Stadium Crisp)</option>
+                      <option value="9300">9300K (Cool Outdoor)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="backup-row">
+                  <button id="btnSaveConfigBackup" class="btn">Export Config Backup (.json)</button>
+                  <button id="btnLoadConfigBackup" class="btn">Load Backup &amp; Stage for Send</button>
+                </div>
+              </div>
+
+              <!-- Test Patterns Card -->
+              <div class="panel-card">
+                <div class="card-head">
+                  <h3>Built-In Hardware Test Patterns</h3>
+                  <span class="pattern-active-badge" id="valActivePattern">Off (Live Signal)</span>
+                </div>
+                <p class="card-sub">
+                  Inject internal processor test cards directly into the LED wall to verify dead pixels, color uniformity, cabinet alignment, and refresh artifacts.
+                </p>
+
+                <div class="pattern-grid" id="patternGrid">
+                  <button class="pat-tile active" data-pattern="off">
+                    <span class="pat-swatch sw-off">LIVE</span>
+                    <span>Off (Live)</span>
+                  </button>
+                  <button class="pat-tile" data-pattern="red">
+                    <span class="pat-swatch sw-red"></span>
+                    <span>Pure Red</span>
+                  </button>
+                  <button class="pat-tile" data-pattern="green">
+                    <span class="pat-swatch sw-green"></span>
+                    <span>Pure Green</span>
+                  </button>
+                  <button class="pat-tile" data-pattern="blue">
+                    <span class="pat-swatch sw-blue"></span>
+                    <span>Pure Blue</span>
+                  </button>
+                  <button class="pat-tile" data-pattern="white">
+                    <span class="pat-swatch sw-white"></span>
+                    <span>Pure White</span>
+                  </button>
+                  <button class="pat-tile" data-pattern="gray">
+                    <span class="pat-swatch sw-gray"></span>
+                    <span>50% Gray</span>
+                  </button>
+                  <button class="pat-tile" data-pattern="h_lines">
+                    <span class="pat-swatch sw-hlines"></span>
+                    <span>Horiz Lines</span>
+                  </button>
+                  <button class="pat-tile" data-pattern="v_lines">
+                    <span class="pat-swatch sw-vlines"></span>
+                    <span>Vert Lines</span>
+                  </button>
+                  <button class="pat-tile" data-pattern="grid">
+                    <span class="pat-swatch sw-grid"></span>
+                    <span>Crosshatch</span>
+                  </button>
+                  <button class="pat-tile" data-pattern="diag">
+                    <span class="pat-swatch sw-diag"></span>
+                    <span>Diagonal</span>
+                  </button>
+                  <button class="pat-tile" data-pattern="gradient">
+                    <span class="pat-swatch sw-grad"></span>
+                    <span>RGB Ramp</span>
+                  </button>
+                  <button class="pat-tile" data-pattern="aging">
+                    <span class="pat-swatch sw-aging"></span>
+                    <span>Aging Cycle</span>
+                  </button>
+                </div>
+
+                <div class="pattern-opts-row">
+                  <div class="field">
+                    <label for="rngGridWidth">Grid Spacing</label>
+                    <input id="rngGridWidth" type="range" min="1" max="8" value="2" class="slider" />
+                  </div>
+                  <div class="field">
+                    <label for="rngMoveSpeed">Scroll Speed</label>
+                    <input id="rngMoveSpeed" type="range" min="0" max="100" value="30" class="slider" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 2: BOARD LAYOUT & CABINET TOPOLOGY -->
+          <section class="tab-panel" id="tab-layout">
+            <div class="layout-toolbar">
+              <div class="overlay-mode-btns" id="overlayModeBtns">
+                <button class="ov-btn active" data-ov="topology">Port Topology</button>
+                <button class="ov-btn" data-ov="mapping">Mapping IDs</button>
+                <button class="ov-btn" data-ov="thermal">Thermal Heatmap</button>
+                <button class="ov-btn" data-ov="power">Voltage / Power</button>
+              </div>
+              <div class="layout-summary" id="valBoardResolution">Canvas: —</div>
+            </div>
+
+            <div class="board-stage">
+              <div class="board-canvas-wrap">
+                <canvas id="boardCanvas" width="960" height="480"></canvas>
+              </div>
+
+              <aside class="cabinet-inspector">
+                <div class="inspector-title">Selected Cabinet Inspector</div>
+                <div class="inspector-body" id="cabinetInspectorBody">
+                  Click any cabinet on the board layout to view its port assignment, pixel coordinates, temperature, voltage, and link health.
+                </div>
+
+                <div class="layout-editor-box">
+                  <div class="inspector-title">Board Layout Editor</div>
+                  <div class="editor-grid">
+                    <div class="field">
+                      <label for="inpLayCols">Columns</label>
+                      <input id="inpLayCols" type="number" class="input mono-input" min="1" max="32" value="8" />
+                    </div>
+                    <div class="field">
+                      <label for="inpLayRows">Rows</label>
+                      <input id="inpLayRows" type="number" class="input mono-input" min="1" max="16" value="4" />
+                    </div>
+                    <div class="field">
+                      <label for="inpCabW">Cabinet W (px)</label>
+                      <input id="inpCabW" type="number" class="input mono-input" min="32" max="1024" step="8" value="256" />
+                    </div>
+                    <div class="field">
+                      <label for="inpCabH">Cabinet H (px)</label>
+                      <input id="inpCabH" type="number" class="input mono-input" min="32" max="1024" step="8" value="256" />
+                    </div>
+                    <div class="field" style="grid-column:span 2;">
+                      <label for="selLayRouting">Port Wiring Pattern</label>
+                      <select id="selLayRouting" class="select">
+                        <option value="col_snake_tl">Vertical Snake (Top-Left Start)</option>
+                        <option value="row_snake_tl" selected>Horizontal Snake (Top-Left Start)</option>
+                        <option value="row_snake_bl">Horizontal Snake (Bottom-Left Start)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <button id="btnApplyLayout" class="btn btn-primary" style="width:100%;margin-top:8px;">
+                    Apply Layout &amp; Stage for Hardware
+                  </button>
+                </div>
+              </aside>
+            </div>
+          </section>
+
+          <!-- TAB 3: ACTIVE & INACTIVE INPUTS / OUTPUTS -->
+          <section class="tab-panel" id="tab-io">
+            <div class="io-grid">
+              <div class="panel-card">
+                <div class="card-head">
+                  <h3>Video Input Connectors</h3>
+                  <span class="io-summary-pill" id="valInputsSummary">—</span>
+                </div>
+                <div class="io-list" id="inputsList"></div>
+              </div>
+
+              <div class="panel-card">
+                <div class="card-head">
+                  <h3>Ethernet &amp; Fiber Output Ports</h3>
+                  <span class="io-summary-pill" id="valOutputsSummary">—</span>
+                </div>
+                <div class="io-list" id="outputsList"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 4: POWER & THERMAL TELEMETRY -->
+          <section class="tab-panel" id="tab-telemetry">
+            <div class="telemetry-top-bar">
+              <div class="chassis-vitals-row" id="chassisVitalsRow"></div>
+              <div class="poll-controls">
+                <select id="selPollInterval" class="select select-sm">
+                  <option value="0" selected>Auto-Poll: Off</option>
+                  <option value="5000">Auto-Poll: Every 5s</option>
+                  <option value="10000">Auto-Poll: Every 10s</option>
+                </select>
+                <button id="btnRefreshTelemetry" class="btn btn-primary">Poll Hardware Sensors</button>
+              </div>
+            </div>
+
+            <div class="table-card">
+              <div class="table-card-head">
+                <h3>Receiving Card Thermal, Power &amp; Link Telemetry</h3>
+                <span class="telemetry-health-pill" id="valTelemetrySummary">—</span>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Port / Card</th>
+                      <th>Grid Pos</th>
+                      <th>Temperature</th>
+                      <th>Supply Voltage</th>
+                      <th>Est. Power</th>
+                      <th>Signal / BER</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="telemetryTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 5: PROTOCOL CONSOLE & RAW PACKET INSPECTOR -->
+          <section class="tab-panel" id="tab-console">
+            <div class="console-send-bar">
+              <input id="inpRawHex" type="text" class="input mono-input" placeholder="Raw NovaStar Hex (e.g. 55 AA 00 00 FE 00 00 00 00 00 00 00 02 00 00 00 02 00 57 56)" />
+              <button id="btnSendRawHex" class="btn btn-primary">Send Raw Frame</button>
+              <button id="btnClearConsole" class="btn">Clear Log</button>
+            </div>
+            <div class="console-log" id="consoleLog"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="novastar_protocol.js"></script>
+  <script src="board_canvas.js"></script>
+  <script src="report_exporter.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
