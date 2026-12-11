@@ -136,28 +136,24 @@ window.RtaReportExporter = (function () {
       drawContainedImage(ctx, schoolLogo, lx + 22, ly + 22, rightLogoBoxW - 44, lh - 44);
     }
 
-    // Center-Left Titles
+    // Center-Left Titles (vertically balanced beside logo)
     const titleMaxW = W - titleX - M - rightBlockW - 40;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
 
-    ctx.fillStyle = "#d41424";
-    ctx.font = "800 32px 'Segoe UI', sans-serif";
-    ctx.fillText("FORMETCO TECHNICAL SUPPORT ENGINEERING", titleX, 58);
-
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 72px 'Segoe UI', sans-serif";
+    ctx.font = "800 76px 'Segoe UI', sans-serif";
     const mainHeadline = snapshot.siteName
       ? snapshot.siteName
       : "VENUE RTA DIAGNOSTIC REPORT";
-    ctx.fillText(wrapLines(ctx, mainHeadline, titleMaxW, 1)[0], titleX, 108);
+    ctx.fillText(wrapLines(ctx, mainHeadline, titleMaxW, 1)[0], titleX, 82);
 
     ctx.fillStyle = "#a1a8b3";
-    ctx.font = "600 34px 'Segoe UI', sans-serif";
+    ctx.font = "600 36px 'Segoe UI', sans-serif";
     const subHeadline = snapshot.siteName
       ? `Venue RTA Diagnostic Report  •  ${snapshot.venue.name}`
       : snapshot.venue.name;
-    ctx.fillText(wrapLines(ctx, subHeadline, titleMaxW, 1)[0], titleX, 206);
+    ctx.fillText(wrapLines(ctx, subHeadline, titleMaxW, 1)[0], titleX, 184);
 
     // 3. Measurement Metadata Summary Strip (y: 355..565)
     const metaY = 355;
