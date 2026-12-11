@@ -437,6 +437,29 @@ body {
   white-space: nowrap;
 }
 
+.vendor-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 170px;
+}
+
+.vendor-name {
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.vendor-name.rand {
+  color: var(--amber);
+}
+
+.device-type {
+  font-size: 11.5px;
+  color: var(--cyan);
+  line-height: 1.25;
+}
+
 .lat-pill {
   display: inline-block;
   padding: 2px 7px;

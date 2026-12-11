@@ -198,12 +198,12 @@ window.IpReportExporter = (function () {
 
     // Column Header Row (y: tableY+89..tableY+154)
     const cols = [
-      { label: "IP ADDRESS", x: tableX + 36, w: 390 },
-      { label: "HOSTNAME", x: tableX + 440, w: 690 },
-      { label: "MAC ADDRESS", x: tableX + 1150, w: 460 },
-      { label: "VENDOR / DEVICE", x: tableX + 1630, w: 660 },
-      { label: "OPEN PORTS / SERVICES", x: tableX + 2310, w: 1020 },
-      { label: "LATENCY", x: tableX + 3350, w: 230 },
+      { label: "IP ADDRESS", x: tableX + 36, w: 360 },
+      { label: "HOSTNAME", x: tableX + 410, w: 620 },
+      { label: "MAC ADDRESS", x: tableX + 1050, w: 430 },
+      { label: "VENDOR / DEVICE (MAC OUI)", x: tableX + 1500, w: 860 },
+      { label: "OPEN PORTS / SERVICES", x: tableX + 2380, w: 960 },
+      { label: "LATENCY", x: tableX + 3360, w: 220 },
     ];
 
     ctx.fillStyle = "#171a22";
@@ -224,9 +224,9 @@ window.IpReportExporter = (function () {
       ctx.fillText("No online devices discovered in the scanned range.", tableX + tableW / 2, tableY + 740);
     } else {
       const availH = tableH - 166;
-      const maxRows = Math.min(devices.length, 24);
-      const rowH = Math.min(62, Math.floor((availH - (devices.length > 24 ? 54 : 12)) / maxRows));
-      const fontSize = rowH >= 52 ? 25 : 22;
+      const maxRows = Math.min(devices.length, 22);
+      const rowH = Math.min(72, Math.floor((availH - (devices.length > 22 ? 54 : 12)) / maxRows));
+      const fontSize = rowH >= 56 ? 24 : 21;
 
       for (let i = 0; i < maxRows; i++) {
         const d = devices[i];
@@ -256,10 +256,21 @@ window.IpReportExporter = (function () {
         ctx.font = `600 ${fontSize - 2}px Consolas, monospace`;
         ctx.fillText(clipText(ctx, d.mac || "—", cols[2].w), cols[2].x, cy);
 
-        // Vendor
-        ctx.fillStyle = "#f1f5f9";
-        ctx.font = `600 ${fontSize - 1}px 'Segoe UI', sans-serif`;
-        ctx.fillText(clipText(ctx, d.vendor || "—", cols[3].w), cols[3].x, cy);
+        // Vendor / Device (MAC OUI + Fingerprinted Device Type)
+        if (rowH >= 56 && d.deviceType) {
+          ctx.fillStyle = d.isRandomizedMac ? "#ffb000" : "#ffffff";
+          ctx.font = `700 ${fontSize - 1}px 'Segoe UI', sans-serif`;
+          ctx.fillText(clipText(ctx, d.vendor || "—", cols[3].w), cols[3].x, cy - 13);
+
+          ctx.fillStyle = "#38bdf8";
+          ctx.font = `600 ${fontSize - 5}px 'Segoe UI', sans-serif`;
+          ctx.fillText(clipText(ctx, d.deviceType, cols[3].w), cols[3].x, cy + 15);
+        } else {
+          const combined = d.deviceType ? `${d.vendor || "—"} — ${d.deviceType}` : (d.vendor || "—");
+          ctx.fillStyle = d.isRandomizedMac ? "#ffb000" : "#f1f5f9";
+          ctx.font = `600 ${fontSize - 1}px 'Segoe UI', sans-serif`;
+          ctx.fillText(clipText(ctx, combined, cols[3].w), cols[3].x, cy);
+        }
 
         // Open Ports
         const portsStr = d.openPorts && d.openPorts.length

@@ -27,7 +27,7 @@
         <div class="field col-ports">
           <label for="selPortProfile">Service / Port Probe</label>
           <select id="selPortProfile" class="select">
-            <option value="av_standard" selected>AV / Stadium Ports (80,443,22,23,2202,554,8080)</option>
+            <option value="av_standard" selected>AV / Stadium &amp; Device Ports (80,443,22,445,554,2202,3389,9100)</option>
             <option value="web_only">Web &amp; Admin Only (80, 443, 8080, 3389)</option>
             <option value="ping_only">Fast Ping + ARP Only (No Port Probe)</option>
           </select>
@@ -147,6 +147,7 @@
     </section>
   </div>
 
+  <script src="oui_db.js"></script>
   <script src="network_engine.js"></script>
   <script src="report_exporter.js"></script>
   <script src="app.js"></script>

@@ -1,13 +1,13 @@
 {
   "name": "Formetco TSE Toolkit \u2014 Official GitHub Registry",
   "repository": "https://github.com/JustDub/tsetoolkit",
-  "updatedAt": "2026-12-11T01:37:25Z",
+  "updatedAt": "2026-12-11T01:47:39Z",
   "modules": [
     {
       "id": "ip-scanner",
       "name": "IP Network Scanner",
-      "version": "1.0.0",
-      "description": "Select any LAN/WAN network adapter and scan IP ranges or subnets to discover active devices, hostnames, MAC addresses, vendors, and open ports with branded 4K JPG export.",
+      "version": "1.1.0",
+      "description": "Select any LAN/WAN network adapter and scan IP ranges to discover devices, hostnames, MAC addresses, full offline IEEE MAC OUI vendor & device identification, and open ports with 4K JPG export.",
       "category": "Network & Diagnostics",
       "author": "Formetco TSE",
       "icon": "globe",
@@ -34,9 +34,9 @@
         "files"
       ],
       "minToolkitVersion": "1.0.0",
-      "downloadUrl": "packages/ip-scanner-v1.0.0.zip",
-      "sha256": "ff9a90e9865b53b87e86054bebd041cac0f781a8e5eec71936ab0628badb5d2c",
-      "publishedAt": "2026-12-11T01:37:25Z"
+      "downloadUrl": "packages/ip-scanner-v1.1.0.zip",
+      "sha256": "b323496f35b4f32b051e922703b5cf56df846ed7821947dc6814d5dc9ae838a3",
+      "publishedAt": "2026-12-11T01:47:39Z"
     },
     {
       "id": "rf-analyzer",

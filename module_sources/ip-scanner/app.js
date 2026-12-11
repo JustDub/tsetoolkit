@@ -197,6 +197,7 @@
     renderDeviceTable();
 
     const ports = Engine.PORT_PROFILES[state.portProfile] || [];
+    const nic = selectedAdapter();
     const chunkSize = 32;
     const t0 = performance.now();
     toolkit.app.setTabBadge("SCAN");
@@ -205,7 +206,7 @@
       for (let i = 0; i < allIps.length; i += chunkSize) {
         if (state.abortRequested) break;
         const chunk = allIps.slice(i, i + chunkSize);
-        const found = await Engine.scanIpChunk(chunk, ports);
+        const found = await Engine.scanIpChunk(chunk, ports, nic);
         if (found.length) {
           found.forEach((dev) => {
             if (!state.devices.some((e) => e.ip === dev.ip)) {
@@ -303,6 +304,7 @@
         d.hostname,
         d.mac,
         d.vendor,
+        d.deviceType,
         ...(d.openPorts || []).map((p) => Engine.formatPortLabel(p)),
       ]
         .join(" ")
@@ -351,7 +353,12 @@
             <td class="ip-cell">${esc(d.ip)}</td>
             <td>${esc(d.hostname || "—")}</td>
             <td class="mac-cell">${esc(d.mac || "—")}</td>
-            <td>${esc(d.vendor || "—")}</td>
+            <td>
+              <div class="vendor-cell">
+                <span class="vendor-name ${d.isRandomizedMac ? "rand" : ""}">${esc(d.vendor || "—")}</span>
+                <span class="device-type">${esc(d.deviceType || "Network Device")}</span>
+              </div>
+            </td>
             <td>${portsHtml}</td>
             <td><span class="lat-pill ${d.latencyMs > 30 ? "slow" : ""}">${d.latencyMs} ms</span></td>
             <td>
@@ -393,10 +400,11 @@
       return;
     }
     const lines = [
-      "IP Address,Hostname,MAC Address,Vendor,Open Ports,Latency (ms)",
+      "IP Address,Hostname,MAC Address,Vendor (MAC OUI),Device Type,Open Ports,Latency (ms)",
       ...state.devices.map((d) => {
         const ports = (d.openPorts || []).map((p) => Engine.formatPortLabel(p)).join(" | ");
-        return `"${d.ip}","${d.hostname}","${d.mac}","${d.vendor}","${ports}","${d.latencyMs}"`;
+        const clean = (v) => String(v ?? "").replace(/"/g, '""');
+        return `"${clean(d.ip)}","${clean(d.hostname)}","${clean(d.mac)}","${clean(d.vendor)}","${clean(d.deviceType)}","${clean(ports)}","${clean(d.latencyMs)}"`;
       }),
     ];
     await toolkit.clipboard.copy(lines.join("\n"));
