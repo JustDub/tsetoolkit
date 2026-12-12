@@ -1,7 +1,7 @@
 /**
- * Formetco TSE — Branded 4K UHD (3840x2160) Acoustic Diagnostic Report JPG Renderer.
- * Formats the structured text-report data (Metadata, Venue Profile, Clarity, Active Problem
- * Frequencies, and Caught Feedback Ring Log) into a clean, print-ready Formetco-branded 4K JPEG
+ * Formetco TSE — Branded US Letter (11" x 8.5" Copy Paper) Acoustic Diagnostic Report PDF Renderer.
+ * Formats the structured diagnostic data (Metadata, Clarity, Active Problem Frequencies, and
+ * Caught Feedback Ring Log) into a clean, print-ready Formetco-branded US Letter PDF
  * featuring both the official Formetco logo and an optional School / Venue logo.
  */
 window.RtaReportExporter = (function () {
@@ -9,9 +9,10 @@ window.RtaReportExporter = (function () {
 
   const Venues = window.RtaVenues;
 
-  const W = 3840;
-  const H = 2160;
-  const M = 110; // Outer margin
+  // Standard US Letter Copy Paper Landscape (11" x 8.5" @ 300 DPI)
+  const W = 3300;
+  const H = 2550;
+  const M = 96; // Outer margin
 
   let cachedFormetcoLogo = null;
 
@@ -93,7 +94,7 @@ window.RtaReportExporter = (function () {
     ctx.drawImage(img, dx, dy, dw, dh);
   }
 
-  async function renderJpegBase64(snapshot) {
+  async function renderPdfBase64(snapshot) {
     const canvas = document.createElement("canvas");
     canvas.width = W;
     canvas.height = H;
@@ -142,14 +143,14 @@ window.RtaReportExporter = (function () {
     ctx.textBaseline = "top";
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 76px 'Segoe UI', sans-serif";
+    ctx.font = "800 66px 'Segoe UI', sans-serif";
     const mainHeadline = snapshot.siteName
       ? snapshot.siteName
       : "VENUE RTA DIAGNOSTIC REPORT";
-    ctx.fillText(wrapLines(ctx, mainHeadline, titleMaxW, 1)[0], titleX, 82);
+    ctx.fillText(wrapLines(ctx, mainHeadline, titleMaxW, 1)[0], titleX, 86);
 
     ctx.fillStyle = "#a1a8b3";
-    ctx.font = "600 36px 'Segoe UI', sans-serif";
+    ctx.font = "600 32px 'Segoe UI', sans-serif";
     const subHeadline = snapshot.siteName
       ? `Venue RTA Diagnostic Report  •  ${snapshot.venue.name}`
       : snapshot.venue.name;
@@ -191,14 +192,14 @@ window.RtaReportExporter = (function () {
       ctx.fillText(k, cx, cy);
 
       ctx.fillStyle = idx === 5 && a && a.clarityScore !== null && a.clarityScore < 55 ? "#ff6b6b" : "#ffffff";
-      ctx.font = "700 28px Consolas, monospace";
+      ctx.font = "700 25px Consolas, monospace";
       ctx.fillText(wrapLines(ctx, v, colW - 36, 1)[0], cx, cy + 32);
     });
 
-    // 4. Main Two-Column Report Body (y: 605..2010 — no venue acoustic guidance or GEQ suggestions)
+    // 4. Main Two-Column Report Body (y: 605..2406 — US Letter Landscape, no venue acoustic guidance or GEQ)
     const bodyY = 605;
-    const bodyH = 1405;
-    const colGap = 44;
+    const bodyH = H - bodyY - 144;
+    const colGap = 40;
     const leftW = Math.floor((W - M * 2 - colGap) * 0.54);
     const rightW = W - M * 2 - colGap - leftW;
     const rightX = M + leftW + colGap;
@@ -215,10 +216,10 @@ window.RtaReportExporter = (function () {
     ctx.fillRect(M, bodyY + 92, leftW, 2);
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 34px 'Segoe UI', sans-serif";
+    ctx.font = "800 28px 'Segoe UI', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("ACTIVE PROBLEM FREQUENCIES & EQ SUGGESTIONS", M + 36, bodyY + 46);
+    ctx.fillText("ACTIVE PROBLEM FREQUENCIES & EQ SUGGESTIONS", M + 32, bodyY + 46);
 
     const activeIssues = a ? a.allIssues : [];
     const hasFb = activeIssues.some((it) => it.type === "feedback");
@@ -329,10 +330,10 @@ window.RtaReportExporter = (function () {
     ctx.fillRect(rightX, bodyY + 92, rightW, 2);
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 34px 'Segoe UI', sans-serif";
+    ctx.font = "800 28px 'Segoe UI', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("CAUGHT FEEDBACK RING LOG", rightX + 36, bodyY + 46);
+    ctx.fillText("CAUGHT FEEDBACK RING LOG", rightX + 32, bodyY + 46);
 
     const ringHistory = snapshot.ringHistory || [];
     fillRoundRect(
@@ -405,11 +406,10 @@ window.RtaReportExporter = (function () {
 
     ctx.textAlign = "right";
     ctx.font = "600 24px Consolas, monospace";
-    ctx.fillText(`4K Report (3840x2160)  •  ${snapshot.timestamp}`, W - M, H - 52);
+    ctx.fillText(`US Letter PDF (11" × 8.5")  •  ${snapshot.timestamp}`, W - M, H - 52);
 
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
-    return dataUrl.split(",")[1];
+    return window.FormetcoPdfExport.canvasToLetterPdfBase64(canvas, { quality: 0.94, landscape: true });
   }
 
-  return { renderJpegBase64 };
+  return { renderPdfBase64 };
 })();

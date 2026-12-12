@@ -63,7 +63,7 @@
         </div>
 
         <div class="field col-site">
-          <label for="inpSiteName">Site / Venue Name (for 4K Report)</label>
+          <label for="inpSiteName">Site / Venue Name (for PDF Report)</label>
           <input id="inpSiteName" type="text" class="select" placeholder="e.g. Mercer Stadium — Press Box" />
         </div>
 
@@ -71,7 +71,7 @@
           <label>School / Venue Logo</label>
           <div class="logo-picker">
             <img id="schoolLogoPreview" class="school-logo-thumb" alt="School logo" style="display:none;" />
-            <button id="btnPickSchoolLogo" class="btn" style="flex:1;" title="Select a school or venue logo image to include on the 4K JPG report">Add Logo</button>
+            <button id="btnPickSchoolLogo" class="btn" style="flex:1;" title="Select a school or venue logo image to include on the PDF report">Add Logo</button>
             <button id="btnClearSchoolLogo" class="btn btn-icon" title="Remove school/venue logo" style="display:none;">×</button>
           </div>
         </div>
@@ -163,7 +163,7 @@
             <span>Problem Frequencies &amp; EQ Recommendations</span>
             <span class="count-pill" id="activeIssuesCount">0</span>
           </h3>
-          <button id="btnExportReport" class="btn btn-primary btn-sm">Export 4K JPG Report</button>
+          <button id="btnExportReport" class="btn btn-primary btn-sm" title="Auto-save US Letter PDF report directly to Desktop with timestamp">Export PDF Report</button>
         </div>
         <div class="card-body" id="activeIssuesList">
           <div class="venue-box" id="venueAdviceBox"></div>
@@ -191,6 +191,7 @@
 
   <script src="venues.js"></script>
   <script src="dsp.js"></script>
+  <script src="pdf_utils.js"></script>
   <script src="report_exporter.js"></script>
   <script src="app.js"></script>
 </body>

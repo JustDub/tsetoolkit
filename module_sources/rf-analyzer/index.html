@@ -72,7 +72,7 @@
         </div>
 
         <div class="field col-site">
-          <label for="inpSiteName">Site / Venue Name (for 4K Report)</label>
+          <label for="inpSiteName">Site / Venue Name (for PDF Report)</label>
           <input id="inpSiteName" type="text" class="input" placeholder="e.g. Mercer Stadium — Field Level" />
         </div>
 
@@ -80,7 +80,7 @@
           <label>School / Venue Logo</label>
           <div class="logo-picker">
             <img id="schoolLogoPreview" class="school-logo-thumb" alt="School logo" style="display:none;" />
-            <button id="btnPickSchoolLogo" class="btn" style="flex:1;" title="Add a school or venue logo to the 4K JPG export">Add Logo</button>
+            <button id="btnPickSchoolLogo" class="btn" style="flex:1;" title="Add a school or venue logo to the PDF report">Add Logo</button>
             <button id="btnClearSchoolLogo" class="btn btn-icon" title="Remove school/venue logo" style="display:none;">×</button>
           </div>
         </div>
@@ -152,7 +152,7 @@
           <button id="btnToggleTv" class="btn btn-sm btn-active">US TV Channels</button>
           <button id="btnToggleBanned" class="btn btn-sm btn-active">US Banned Bands</button>
           <button id="btnToggleMaxHold" class="btn btn-sm btn-active">Max Hold</button>
-          <button id="btnExportReport" class="btn btn-primary btn-sm">Export 4K JPG Report</button>
+          <button id="btnExportReport" class="btn btn-primary btn-sm" title="Auto-save US Letter PDF report directly to Desktop with timestamp">Export PDF Report</button>
         </div>
       </div>
 
@@ -203,6 +203,7 @@
 
   <script src="fcc_us.js"></script>
   <script src="scanners.js"></script>
+  <script src="pdf_utils.js"></script>
   <script src="report_exporter.js"></script>
   <script src="app.js"></script>
 </body>

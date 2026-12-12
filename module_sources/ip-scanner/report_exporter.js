@@ -1,15 +1,16 @@
 /**
- * Formetco TSE — Branded 4K UHD (3840x2160) IP Network Discovery Report JPG Renderer.
- * Matches the finalized Formetco 4K report style (Formetco shield logo, optional School/Venue logo,
+ * Formetco TSE — Branded US Letter (11" x 8.5" Copy Paper) IP Network Discovery Report PDF Renderer.
+ * Matches the finalized Formetco PDF report style (Formetco shield logo, optional School/Venue logo,
  * clean metadata strip, full-width structured device inventory table, and bottom-left module version).
  */
 window.IpReportExporter = (function () {
   "use strict";
 
   const Engine = window.IpNetworkEngine;
-  const W = 3840;
-  const H = 2160;
-  const M = 110;
+  // Standard US Letter Copy Paper Landscape (11" x 8.5" @ 300 DPI)
+  const W = 3300;
+  const H = 2550;
+  const M = 96;
 
   let cachedFormetcoLogo = null;
 
@@ -67,7 +68,7 @@ window.IpReportExporter = (function () {
     ctx.drawImage(img, dx, dy, dw, dh);
   }
 
-  async function renderJpegBase64(snapshot) {
+  async function renderPdfBase64(snapshot) {
     const canvas = document.createElement("canvas");
     canvas.width = W;
     canvas.height = H;
@@ -111,12 +112,12 @@ window.IpReportExporter = (function () {
     ctx.textBaseline = "top";
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 76px 'Segoe UI', sans-serif";
+    ctx.font = "800 66px 'Segoe UI', sans-serif";
     const mainHeadline = snapshot.siteName ? snapshot.siteName : "NETWORK IP DISCOVERY REPORT";
-    ctx.fillText(clipText(ctx, mainHeadline, titleMaxW), titleX, 82);
+    ctx.fillText(clipText(ctx, mainHeadline, titleMaxW), titleX, 86);
 
     ctx.fillStyle = "#a1a8b3";
-    ctx.font = "600 36px 'Segoe UI', sans-serif";
+    ctx.font = "600 32px 'Segoe UI', sans-serif";
     const subHeadline = snapshot.siteName
       ? `Network IP Discovery Report  •  Range ${snapshot.startIp} – ${snapshot.endIp}`
       : `Scanned Range: ${snapshot.startIp} – ${snapshot.endIp}`;
@@ -152,15 +153,15 @@ window.IpReportExporter = (function () {
       ctx.fillText(k, cx, cy);
 
       ctx.fillStyle = idx === 5 && devices.length > 0 ? "#22e564" : "#ffffff";
-      ctx.font = "700 28px Consolas, monospace";
+      ctx.font = "700 25px Consolas, monospace";
       ctx.fillText(clipText(ctx, v, colW - 36), cx, cy + 32);
     });
 
-    // 4. Full-Width Discovered Devices Inventory Table (y: 605..2010)
+    // 4. Full-Width Discovered Devices Inventory Table (US Letter Landscape)
     const tableX = M;
     const tableY = 605;
     const tableW = W - M * 2;
-    const tableH = 1405;
+    const tableH = H - tableY - 144;
 
     fillRoundRect(ctx, tableX, tableY, tableW, tableH, 22, "#13151a", "#282c36", 2.5);
 
@@ -198,12 +199,12 @@ window.IpReportExporter = (function () {
 
     // Column Header Row (y: tableY+89..tableY+154)
     const cols = [
-      { label: "IP ADDRESS", x: tableX + 36, w: 360 },
-      { label: "HOSTNAME", x: tableX + 410, w: 620 },
-      { label: "MAC ADDRESS", x: tableX + 1050, w: 430 },
-      { label: "VENDOR / DEVICE (MAC OUI)", x: tableX + 1500, w: 860 },
-      { label: "OPEN PORTS / SERVICES", x: tableX + 2380, w: 960 },
-      { label: "LATENCY", x: tableX + 3360, w: 220 },
+      { label: "IP ADDRESS", x: tableX + 30, w: 320 },
+      { label: "HOSTNAME", x: tableX + 365, w: 515 },
+      { label: "MAC ADDRESS", x: tableX + 895, w: 380 },
+      { label: "VENDOR / DEVICE (MAC OUI)", x: tableX + 1290, w: 760 },
+      { label: "OPEN PORTS / SERVICES", x: tableX + 2070, w: 800 },
+      { label: "LATENCY", x: tableX + 2890, w: 190 },
     ];
 
     ctx.fillStyle = "#171a22";
@@ -224,9 +225,9 @@ window.IpReportExporter = (function () {
       ctx.fillText("No online devices discovered in the scanned range.", tableX + tableW / 2, tableY + 740);
     } else {
       const availH = tableH - 166;
-      const maxRows = Math.min(devices.length, 22);
-      const rowH = Math.min(72, Math.floor((availH - (devices.length > 22 ? 54 : 12)) / maxRows));
-      const fontSize = rowH >= 56 ? 24 : 21;
+      const maxRows = Math.min(devices.length, 28);
+      const rowH = Math.min(72, Math.floor((availH - (devices.length > 28 ? 54 : 12)) / maxRows));
+      const fontSize = rowH >= 56 ? 23 : 20;
 
       for (let i = 0; i < maxRows; i++) {
         const d = devices[i];
@@ -319,11 +320,10 @@ window.IpReportExporter = (function () {
 
     ctx.textAlign = "right";
     ctx.font = "600 24px Consolas, monospace";
-    ctx.fillText(`4K Report (3840x2160)  •  ${snapshot.timestamp}`, W - M, H - 52);
+    ctx.fillText(`US Letter PDF (11" × 8.5")  •  ${snapshot.timestamp}`, W - M, H - 52);
 
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
-    return dataUrl.split(",")[1];
+    return window.FormetcoPdfExport.canvasToLetterPdfBase64(canvas, { quality: 0.94, landscape: true });
   }
 
-  return { renderJpegBase64 };
+  return { renderPdfBase64 };
 })();

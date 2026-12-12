@@ -1,14 +1,15 @@
 /**
- * Formetco TSE — Branded 4K UHD (3840x2160) RF Wireless Coordination Report JPG Renderer.
- * Outputs a clean, print-ready 4K Formetco-branded document listing US FCC-Legal Open
- * Wireless Microphone Ranges and Definite DO NOT USE (Occupied & US Banned) Frequencies.
+ * Formetco TSE — Branded US Letter (11" x 8.5" Copy Paper) RF Wireless Coordination Report PDF Renderer.
+ * Outputs a clean, print-ready Formetco-branded PDF listing US FCC-Legal Open
+ * Wireless Microphone Ranges and Definite DO NOT USE (Occupied RF) Frequencies.
  */
 window.RfReportExporter = (function () {
   "use strict";
 
-  const W = 3840;
-  const H = 2160;
-  const M = 110;
+  // Standard US Letter Copy Paper Landscape (11" x 8.5" @ 300 DPI)
+  const W = 3300;
+  const H = 2550;
+  const M = 96;
 
   let cachedFormetcoLogo = null;
 
@@ -81,7 +82,7 @@ window.RfReportExporter = (function () {
     ctx.drawImage(img, dx, dy, dw, dh);
   }
 
-  async function renderJpegBase64(snapshot) {
+  async function renderPdfBase64(snapshot) {
     const canvas = document.createElement("canvas");
     canvas.width = W;
     canvas.height = H;
@@ -128,12 +129,12 @@ window.RfReportExporter = (function () {
     ctx.textBaseline = "top";
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 76px 'Segoe UI', sans-serif";
+    ctx.font = "800 66px 'Segoe UI', sans-serif";
     const mainHeadline = snapshot.siteName ? snapshot.siteName : "RF SPECTRUM COORDINATION REPORT";
-    ctx.fillText(wrapLines(ctx, mainHeadline, titleMaxW, 1)[0], titleX, 82);
+    ctx.fillText(wrapLines(ctx, mainHeadline, titleMaxW, 1)[0], titleX, 86);
 
     ctx.fillStyle = "#a1a8b3";
-    ctx.font = "600 36px 'Segoe UI', sans-serif";
+    ctx.font = "600 32px 'Segoe UI', sans-serif";
     const subHeadline = snapshot.siteName
       ? `RF Spectrum Coordination Report  •  ${snapshot.startMhz} – ${snapshot.stopMhz} MHz (US FCC Compliant)`
       : `Wireless Microphone RF Coordination  •  ${snapshot.startMhz} – ${snapshot.stopMhz} MHz (US FCC Compliant)`;
@@ -188,14 +189,14 @@ window.RfReportExporter = (function () {
       ctx.fillText(k, cx, cy);
 
       ctx.fillStyle = idx === 5 && exportEstChannels > 0 ? "#22e564" : "#ffffff";
-      ctx.font = "700 28px Consolas, monospace";
+      ctx.font = "700 25px Consolas, monospace";
       ctx.fillText(wrapLines(ctx, v, colW - 36, 1)[0], cx, cy + 32);
     });
 
-    // 4. Two-Column Report Body (y: 605..2010)
+    // 4. Two-Column Report Body (US Letter Landscape)
     const bodyY = 605;
-    const bodyH = 1405;
-    const colGap = 44;
+    const bodyH = H - bodyY - 144;
+    const colGap = 40;
     const leftW = Math.floor((W - M * 2 - colGap) * 0.5);
     const rightW = W - M * 2 - colGap - leftW;
     const rightX = M + leftW + colGap;
@@ -212,10 +213,10 @@ window.RfReportExporter = (function () {
     ctx.fillRect(M, bodyY + 92, leftW, 2);
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 32px 'Segoe UI', sans-serif";
+    ctx.font = "800 27px 'Segoe UI', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("RECOMMENDED OPEN RANGES (US FCC LEGAL)", M + 36, bodyY + 46);
+    ctx.fillText("RECOMMENDED OPEN RANGES (US FCC LEGAL)", M + 32, bodyY + 46);
 
     fillRoundRect(
       ctx,
@@ -306,10 +307,10 @@ window.RfReportExporter = (function () {
     ctx.fillRect(rightX, bodyY + 92, rightW, 2);
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 32px 'Segoe UI', sans-serif";
+    ctx.font = "800 27px 'Segoe UI', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("DEFINITE DO NOT USE (OCCUPIED RF)", rightX + 36, bodyY + 46);
+    ctx.fillText("DEFINITE DO NOT USE (OCCUPIED RF)", rightX + 32, bodyY + 46);
 
     fillRoundRect(
       ctx,
@@ -391,11 +392,10 @@ window.RfReportExporter = (function () {
 
     ctx.textAlign = "right";
     ctx.font = "600 24px Consolas, monospace";
-    ctx.fillText(`4K Report (3840x2160)  •  ${snapshot.timestamp}`, W - M, H - 52);
+    ctx.fillText(`US Letter PDF (11" × 8.5")  •  ${snapshot.timestamp}`, W - M, H - 52);
 
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
-    return dataUrl.split(",")[1];
+    return window.FormetcoPdfExport.canvasToLetterPdfBase64(canvas, { quality: 0.94, landscape: true });
   }
 
-  return { renderJpegBase64 };
+  return { renderPdfBase64 };
 })();

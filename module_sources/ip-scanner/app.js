@@ -415,26 +415,11 @@
     const siteName = (elSiteName.value || "").trim();
     const nic = selectedAdapter();
     const now = new Date();
-    const dateStamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    const safeSite = siteName
-      ? siteName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
-      : "ip-scan";
 
     try {
-      const res = await toolkit.files.saveFileDialog({
-        defaultName: `formetco-ip-4k-${safeSite}-${dateStamp}.jpg`,
-        filters: ["JPEG Image (*.jpg;*.jpeg)", "All files (*.*)"],
-      });
-      if (res.canceled || !res.path) return;
-
-      const outPath =
-        res.path.toLowerCase().endsWith(".jpg") || res.path.toLowerCase().endsWith(".jpeg")
-          ? res.path
-          : `${res.path}.jpg`;
-
       const profileOpt = elPortProfile.options[elPortProfile.selectedIndex];
       const snapshot = {
-        moduleVersion: window.toolkit?.manifest?.version || "1.0.0",
+        moduleVersion: window.toolkit?.manifest?.version || "1.2.0",
         siteName,
         schoolLogoDataUrl: state.schoolLogoDataUrl,
         timestamp: now.toLocaleString(),
@@ -448,9 +433,9 @@
         devices: [...state.devices],
       };
 
-      const jpgBase64 = await window.IpReportExporter.renderJpegBase64(snapshot);
-      await toolkit.files.writeBase64(outPath, jpgBase64);
-      toolkit.app.toast(`Exported 4K (3840x2160) IP report to ${outPath}`, "success");
+      const pdfBase64 = await window.IpReportExporter.renderPdfBase64(snapshot);
+      const saved = await window.FormetcoPdfExport.savePdfToDesktop("ip-scan", siteName || "network", pdfBase64, now);
+      toolkit.app.toast(`Saved PDF report to Desktop: ${saved.fileName}`, "success");
     } catch (e) {
       toolkit.app.toast(`Export failed: ${e.message}`, "error", 5000);
     }

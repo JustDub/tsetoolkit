@@ -46,7 +46,7 @@
 
       <div class="deck-row">
         <div class="field col-site">
-          <label for="inpSiteName">Site / Venue Name (for 4K Report)</label>
+          <label for="inpSiteName">Site / Venue Name (for PDF Report)</label>
           <input id="inpSiteName" type="text" class="input" placeholder="e.g. Mercer Stadium — Main Video Board" />
         </div>
 
@@ -64,7 +64,7 @@
           <div class="action-group">
             <button id="btnScanProcessors" class="btn btn-primary">Scan for NovaStar</button>
             <button id="btnSimulate" class="btn" title="Load a realistic stadium fleet of NovaStar processors for testing">Simulate Fleet</button>
-            <button id="btnExportReport" class="btn" title="Export 4K (3840x2160) Formetco-branded diagnostics JPG">Export 4K JPG</button>
+            <button id="btnExportReport" class="btn" title="Auto-save US Letter PDF diagnostics report directly to Desktop with timestamp">Export PDF</button>
           </div>
         </div>
       </div>
@@ -521,6 +521,7 @@
 
   <script src="novastar_protocol.js"></script>
   <script src="board_canvas.js"></script>
+  <script src="pdf_utils.js"></script>
   <script src="report_exporter.js"></script>
   <script src="app.js"></script>
 </body>

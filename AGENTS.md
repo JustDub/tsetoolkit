@@ -1,5 +1,5 @@
 ---
-summary: Project architecture, branding, module authoring standards, 4K export rules, and GitHub publish workflow for Formetco TSE Toolkit.
+summary: Project architecture, branding, module authoring standards, US Letter PDF export rules, and GitHub publish workflow for Formetco TSE Toolkit.
 ---
 
 # Formetco TSE Toolkit — Antigravity Project Rules & Memory
@@ -19,16 +19,17 @@ This repository (`https://github.com/JustDub/tsetoolkit`, `main` branch) is both
 
 ---
 
-## Standard 4K (`3840x2160`) Report Export Spec
-Every module that exports a report JPG must follow this exact Formetco 4K standard:
-- Resolution: **`3840x2160`** JPEG (`quality 0.95`), dark obsidian background (`#0c0d10`) with `#13151a` panels and `#b1000f` crimson accent bars.
+## Standard US Letter (`11" × 8.5"`) PDF Report Export Spec
+Every module that exports a report must follow this exact Formetco US Letter PDF standard:
+- Format & Page Size: **Standard US Letter Copy Paper PDF** (`11" × 8.5"` = `792 × 612 pt` Landscape, rendered at `3300 × 2550 px` / 300 DPI), dark obsidian background (`#0c0d10`) with `#13151a` panels and `#b1000f` crimson accent bars.
+- **Direct Desktop Auto-Save (No Save Dialog)**: Every export automatically saves straight to the user's Windows Desktop (`[Environment]::GetFolderPath('Desktop')`) with a unique timestamped filename (`formetco-<module>-<site>-YYYY-MM-DD_HH-MM-SS.pdf`, plus collision suffix if needed) — never prompts for a save path and never overwrites another file.
 - **Top-Left**: Official Formetco shield logo (`logo.png` bundled inside the module).
 - **Header Headline**: Bold white **Site / Venue Name** (NO red `"FORMETCO TECHNICAL SUPPORT ENGINEERING"` subtitle line).
 - **Top-Right**: Optional **School / Venue Logo** image uploaded via a picker placed beside the Site / Venue Name input.
 - **Dedicated Structured Report Layout**: Clean data/summary report (do NOT mirror raw live RTA/RF graphs verbatim).
   - For **RTA Analyzer**: NO `"VENUE ACOUSTIC GUIDANCE"` section, NO 31-band GEQ suggestions (`or cut ... on 31-band`) — parametric notch/cut EQ suggestions only.
-  - For **RF Analyzer**: NEVER suggest US FCC-banned bands (`608-614`, `616-652`, `663-698`, `698-806`, `806-902 MHz`) and NEVER include banned or licensed-only channels on the exported JPG.
-- **Bottom-Left Footer**: Automatically stamps the live installed module version (`window.toolkit?.manifest?.version`, e.g., `v1.2.5`).
+  - For **RF Analyzer**: NEVER suggest US FCC-banned bands (`608-614`, `616-652`, `663-698`, `698-806`, `806-902 MHz`) and NEVER include banned or licensed-only channels on the exported PDF.
+- **Bottom-Left Footer**: Automatically stamps the live installed module version (`window.toolkit?.manifest?.version`, e.g., `v1.3.0`).
 
 ---
 
@@ -63,8 +64,8 @@ Every new or updated module must follow this exact loop:
 | Module ID | Name | Version | Highlights |
 | :--- | :--- | :--- | :--- |
 | `serial-data-parser` | Serial Data Parser | `v1.1.0` | USB-to-Serial COM sports scoreboard parser (Daktronics, Fair-Play, Nevco, OES ISC9000 Standard/Pro & ISC Edge Standard/Pro, Watchfire, etc.) |
-| `rta-analyzer` | Venue RTA Analyzer | `v1.2.5` | Raw mic FFT/RTA graph, feedback ring catcher, parametric notch EQ suggestions, 4K report export |
-| `rf-analyzer` | RF Spectrum Analyzer | `v1.0.1` | USB RF Explorer, TinySA, Shure TCP 2202 scan, US FCC legal unlicensed open ranges, 4K report export |
-| `ip-scanner` | IP Network Scanner | `v1.1.0` | LAN/WAN adapter selector, full 59k+ offline IEEE MAC OUI vendor DB + active HTTP/Shure device fingerprinting, 4K report export |
+| `rta-analyzer` | Venue RTA Analyzer | `v1.3.0` | Raw mic FFT/RTA graph, feedback ring catcher, parametric notch EQ suggestions, US Letter PDF auto-saved to Desktop |
+| `rf-analyzer` | RF Spectrum Analyzer | `v1.1.0` | USB RF Explorer, TinySA, Shure TCP 2202 scan, US FCC legal unlicensed open ranges, US Letter PDF auto-saved to Desktop |
+| `ip-scanner` | IP Network Scanner | `v1.2.0` | LAN/WAN adapter selector, full 59k+ offline IEEE MAC OUI vendor DB + active HTTP/Shure device fingerprinting, US Letter PDF auto-saved to Desktop |
 | `audio-test-suite` | Audio Test Suite | `v1.2.0` | Looping Sweep/Chirp, Pink/White noise, Reference Sine, local Music Player copying tracks into portable tool storage, output device routing, Master Volume & Stop All panic |
-| `novastar-diagnostics` | NovaStar Diagnostics | `v1.2.0` | H-Series (H2/H5/H9/H15/H20 UDP 6000), COEX (MX40 Pro REST 8001), Mars/VX/MCTRL (TCP 5200/15200): Mapping, Test Patterns, Click & Drag Board Layout & Port Wiring, Active/Inactive I/O, Brightness, Read/Send Hardware, Power/Thermal telemetry, 4K export |
+| `novastar-diagnostics` | NovaStar Diagnostics | `v1.4.0` | H-Series (H2/H5/H9/H15/H20 UDP 6000), COEX (MX40 Pro REST 8001), Mars/VX/MCTRL (TCP 5200/15200): Mapping, Test Patterns, Click & Drag Board Layout & Port Wiring, Active/Inactive I/O, Brightness, Read/Send Hardware, Power/Thermal telemetry, US Letter PDF auto-saved to Desktop |

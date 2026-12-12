@@ -1000,26 +1000,18 @@
     }
     const siteName = inpSiteName.value.trim();
     const now = new Date();
-    const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    const safe = (siteName || proc.model).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
     try {
-      const res = await toolkit.files.saveFileDialog({
-        defaultName: `formetco-novastar-4k-${safe}-${stamp}.jpg`,
-        filters: ["JPEG Image (*.jpg;*.jpeg)", "All files (*.*)"],
-      });
-      if (res.canceled || !res.path) return;
-      const outPath = /\.(jpe?g)$/i.test(res.path) ? res.path : `${res.path}.jpg`;
-      const jpgB64 = await window.NovaStarReportExporter.renderJpegBase64({
-        moduleVersion: window.toolkit?.manifest?.version || "1.0.0",
+      const pdfB64 = await window.NovaStarReportExporter.renderPdfBase64({
+        moduleVersion: window.toolkit?.manifest?.version || "1.4.0",
         siteName,
         schoolLogoDataUrl: state.schoolLogoDataUrl,
         timestamp: now.toLocaleString(),
         overlayMode: state.overlayMode,
         proc,
       });
-      await toolkit.files.writeBase64(outPath, jpgB64);
-      toolkit.app.toast(`Exported 4K (3840x2160) NovaStar report to ${outPath}`, "success");
+      const saved = await window.FormetcoPdfExport.savePdfToDesktop("novastar", siteName || proc.model, pdfB64, now);
+      toolkit.app.toast(`Saved PDF report to Desktop: ${saved.fileName}`, "success");
     } catch (e) {
       toolkit.app.toast(`Export failed: ${e.message}`, "error", 5000);
     }

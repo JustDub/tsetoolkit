@@ -870,7 +870,7 @@
     updateSchoolLogoUI();
   }
 
-  // --- Export Branded 4K UHD (3840x2160) Text-Report JPG ---
+  // --- Export Branded US Letter PDF Report Directly to Desktop ---
 
   async function exportEqReport() {
     const venue = Venues.getVenue(state.venueId);
@@ -880,22 +880,10 @@
       ? "Simulated Venue Feed"
       : selectedOpt?.textContent || "Measurement Microphone";
     const now = new Date();
-    const dateStamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    const safeSite = siteName ? siteName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : state.venueId;
 
     try {
-      const res = await toolkit.files.saveFileDialog({
-        defaultName: `formetco-rta-4k-${safeSite}-${dateStamp}.jpg`,
-        filters: ["JPEG Image (*.jpg;*.jpeg)", "All files (*.*)"],
-      });
-      if (res.canceled || !res.path) return;
-
-      const outPath = res.path.toLowerCase().endsWith(".jpg") || res.path.toLowerCase().endsWith(".jpeg")
-        ? res.path
-        : `${res.path}.jpg`;
-
       const snapshot = {
-        moduleVersion: window.toolkit?.manifest?.version || "1.2.5",
+        moduleVersion: window.toolkit?.manifest?.version || "1.3.0",
         siteName,
         schoolLogoDataUrl: state.schoolLogoDataUrl,
         venue,
@@ -911,9 +899,9 @@
         ringHistory: [...state.analyzer.ringHistory],
       };
 
-      const jpgBase64 = await window.RtaReportExporter.renderJpegBase64(snapshot);
-      await toolkit.files.writeBase64(outPath, jpgBase64);
-      toolkit.app.toast(`Exported 4K (3840x2160) JPG report to ${outPath}`, "success");
+      const pdfBase64 = await window.RtaReportExporter.renderPdfBase64(snapshot);
+      const saved = await window.FormetcoPdfExport.savePdfToDesktop("rta", siteName || state.venueId, pdfBase64, now);
+      toolkit.app.toast(`Saved PDF report to Desktop: ${saved.fileName}`, "success");
     } catch (e) {
       toolkit.app.toast(`Export failed: ${e.message}`, "error", 5000);
     }

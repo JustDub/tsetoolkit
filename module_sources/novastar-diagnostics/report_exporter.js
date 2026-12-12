@@ -1,6 +1,6 @@
 /**
- * Formetco TSE — Branded 4K UHD (3840x2160) NovaStar Diagnostics Report JPG Renderer.
- * Matches the finalized Formetco 4K report standard:
+ * Formetco TSE — Branded US Letter (11" x 8.5" Copy Paper) NovaStar Diagnostics Report PDF Renderer.
+ * Matches the finalized Formetco PDF report standard:
  *  - Official Formetco shield logo top-left
  *  - Bold white Site / Venue Name (no redundant subtitle line)
  *  - Optional School / Venue logo top-right
@@ -10,9 +10,10 @@
 window.NovaStarReportExporter = (function () {
   "use strict";
 
-  const W = 3840;
-  const H = 2160;
-  const M = 110;
+  // Standard US Letter Copy Paper Landscape (11" x 8.5" @ 300 DPI)
+  const W = 3300;
+  const H = 2550;
+  const M = 96;
 
   let cachedFormetcoLogo = null;
 
@@ -61,7 +62,7 @@ window.NovaStarReportExporter = (function () {
     ctx.drawImage(img, boxX + (boxW - dw) / 2, boxY + (boxH - dh) / 2, dw, dh);
   }
 
-  async function renderJpegBase64(snapshot) {
+  async function renderPdfBase64(snapshot) {
     const canvas = document.createElement("canvas");
     canvas.width = W;
     canvas.height = H;
@@ -103,12 +104,12 @@ window.NovaStarReportExporter = (function () {
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 74px 'Segoe UI', sans-serif";
+    ctx.font = "800 64px 'Segoe UI', sans-serif";
     const headline = snapshot.siteName ? snapshot.siteName : "NOVASTAR LED PROCESSOR DIAGNOSTICS";
-    ctx.fillText(clipText(ctx, headline, titleMaxW), titleX, 76);
+    ctx.fillText(clipText(ctx, headline, titleMaxW), titleX, 82);
 
     ctx.fillStyle = "#a1a8b3";
-    ctx.font = "600 34px 'Segoe UI', sans-serif";
+    ctx.font = "600 30px 'Segoe UI', sans-serif";
     const hScr = proc.protocol === "hseries" && Array.isArray(proc.screens)
       ? proc.screens.find((s) => s.id === proc.activeScreenId)
       : null;
@@ -159,25 +160,25 @@ window.NovaStarReportExporter = (function () {
       ctx.font = "700 21px 'Segoe UI', sans-serif";
       ctx.fillText(k, cx, cy);
       ctx.fillStyle = idx === 5 && peakTemp !== null && peakTemp >= 58 ? "#ffb000" : "#ffffff";
-      ctx.font = "700 27px Consolas, monospace";
+      ctx.font = "700 24px Consolas, monospace";
       ctx.fillText(clipText(ctx, v, colW - 32), cx, cy + 30);
     });
 
-    // 4. Split Body: Left = Board Topology Canvas, Right = Active/Inactive I/O + Thermal/Power Summary (580..2010)
+    // 4. Split Body: Left = Board Topology Canvas, Right = Active/Inactive I/O + Thermal/Power Summary (US Letter Landscape)
     const bodyY = 580;
-    const bodyH = 1430;
-    const leftW = 2220;
-    const gap = 46;
+    const bodyH = H - bodyY - 144;
+    const leftW = 1860;
+    const gap = 40;
     const rightX = M + leftW + gap;
     const rightW = W - M * 2 - leftW - gap;
 
     // Left Card: Visual Board Layout
     fillRoundRect(ctx, M, bodyY, leftW, bodyH, 22, "#13151a", "#282c36", 2.5);
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 32px 'Segoe UI', sans-serif";
+    ctx.font = "800 29px 'Segoe UI', sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("BOARD LAYOUT & PORT TOPOLOGY", M + 34, bodyY + 46);
+    ctx.fillText("BOARD LAYOUT & PORT TOPOLOGY", M + 32, bodyY + 46);
     ctx.fillStyle = "#b1000f";
     ctx.fillRect(M, bodyY + 86, leftW, 3);
 
@@ -187,11 +188,11 @@ window.NovaStarReportExporter = (function () {
       width: leftW - 44,
       height: bodyH - 130,
       overlay: snapshot.overlayMode || "topology",
-      fontScale: 2.35,
+      fontScale: 2.1,
     });
 
     // Right Top Card: Inputs & Outputs Summary
-    const ioH = 740;
+    const ioH = 920;
     fillRoundRect(ctx, rightX, bodyY, rightW, ioH, 22, "#13151a", "#282c36", 2.5);
     ctx.fillStyle = "#ffffff";
     ctx.font = "800 30px 'Segoe UI', sans-serif";
@@ -318,10 +319,10 @@ window.NovaStarReportExporter = (function () {
 
     ctx.textAlign = "right";
     ctx.font = "600 24px Consolas, monospace";
-    ctx.fillText(`4K Report (3840x2160)  •  ${snapshot.timestamp}`, W - M, H - 52);
+    ctx.fillText(`US Letter PDF (11" × 8.5")  •  ${snapshot.timestamp}`, W - M, H - 52);
 
-    return canvas.toDataURL("image/jpeg", 0.95).split(",")[1];
+    return window.FormetcoPdfExport.canvasToLetterPdfBase64(canvas, { quality: 0.94, landscape: true });
   }
 
-  return { renderJpegBase64 };
+  return { renderPdfBase64 };
 })();
