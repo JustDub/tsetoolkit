@@ -1,7 +1,7 @@
 {
   "id": "rta-analyzer",
   "name": "Venue RTA Analyzer",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Real-time audio spectrum analyzer (1/3, 1/6, 1/12 octave + high-res FFT) with feedback ring detection, parametric EQ suggestions, and direct-to-Desktop US Letter PDF report export.",
   "category": "Audio & Acoustics",
   "author": "Formetco TSE",

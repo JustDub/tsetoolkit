@@ -1,7 +1,7 @@
 {
   "id": "ip-scanner",
   "name": "IP Network Scanner",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Select any LAN/WAN network adapter and scan IP ranges to discover devices, hostnames, MAC addresses, full offline IEEE MAC OUI vendor & device identification, and open ports with direct-to-Desktop US Letter PDF export.",
   "category": "Network & Diagnostics",
   "author": "Formetco TSE",

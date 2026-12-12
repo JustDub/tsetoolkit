@@ -22,6 +22,7 @@ This repository (`https://github.com/JustDub/tsetoolkit`, `main` branch) is both
 ## Standard US Letter (`11" × 8.5"`) PDF Report Export Spec
 Every module that exports a report must follow this exact Formetco US Letter PDF standard:
 - Format & Page Size: **Standard US Letter Copy Paper PDF** (`11" × 8.5"` = `792 × 612 pt` Landscape, rendered at `3300 × 2550 px` / 300 DPI), dark obsidian background (`#0c0d10`) with `#13151a` panels and `#b1000f` crimson accent bars.
+- **Standardized Export Button Placement & Design**: Place the `Export PDF Report` button (`.btn.btn-export-pdf` with inline PDF download SVG icon, crimson-tinted dark gradient, crimson `#d41424` border, white bold label) at the **bottom-left** of every module's main top `.control-deck` box inside a divider-separated `.deck-actions-row` (opposite the module's Start/Scan controls on the bottom-right).
 - **Direct Desktop Auto-Save (No Save Dialog)**: Every export automatically saves straight to the user's Windows Desktop (`[Environment]::GetFolderPath('Desktop')`) with a unique timestamped filename (`formetco-<module>-<site>-YYYY-MM-DD_HH-MM-SS.pdf`, plus collision suffix if needed) — never prompts for a save path and never overwrites another file.
 - **Top-Left**: Official Formetco shield logo (`logo.png` bundled inside the module).
 - **Header Headline**: Bold white **Site / Venue Name** (NO red `"FORMETCO TECHNICAL SUPPORT ENGINEERING"` subtitle line).
@@ -64,8 +65,8 @@ Every new or updated module must follow this exact loop:
 | Module ID | Name | Version | Highlights |
 | :--- | :--- | :--- | :--- |
 | `serial-data-parser` | Serial Data Parser | `v1.1.0` | USB-to-Serial COM sports scoreboard parser (Daktronics, Fair-Play, Nevco, OES ISC9000 Standard/Pro & ISC Edge Standard/Pro, Watchfire, etc.) |
-| `rta-analyzer` | Venue RTA Analyzer | `v1.3.0` | Raw mic FFT/RTA graph, feedback ring catcher, parametric notch EQ suggestions, US Letter PDF auto-saved to Desktop |
-| `rf-analyzer` | RF Spectrum Analyzer | `v1.1.0` | USB RF Explorer, TinySA, Shure TCP 2202 scan, US FCC legal unlicensed open ranges, US Letter PDF auto-saved to Desktop |
-| `ip-scanner` | IP Network Scanner | `v1.2.0` | LAN/WAN adapter selector, full 59k+ offline IEEE MAC OUI vendor DB + active HTTP/Shure device fingerprinting, US Letter PDF auto-saved to Desktop |
+| `rta-analyzer` | Venue RTA Analyzer | `v1.3.1` | Raw mic FFT/RTA graph, feedback ring catcher, parametric notch EQ suggestions, US Letter PDF auto-saved to Desktop |
+| `rf-analyzer` | RF Spectrum Analyzer | `v1.1.1` | USB RF Explorer, TinySA, Shure TCP 2202 scan, US FCC legal unlicensed open ranges, US Letter PDF auto-saved to Desktop |
+| `ip-scanner` | IP Network Scanner | `v1.2.1` | LAN/WAN adapter selector, full 59k+ offline IEEE MAC OUI vendor DB + active HTTP/Shure device fingerprinting, US Letter PDF auto-saved to Desktop |
 | `audio-test-suite` | Audio Test Suite | `v1.2.0` | Looping Sweep/Chirp, Pink/White noise, Reference Sine, local Music Player copying tracks into portable tool storage, output device routing, Master Volume & Stop All panic |
-| `novastar-diagnostics` | NovaStar Diagnostics | `v1.4.0` | H-Series (H2/H5/H9/H15/H20 UDP 6000), COEX (MX40 Pro REST 8001), Mars/VX/MCTRL (TCP 5200/15200): Mapping, Test Patterns, Click & Drag Board Layout & Port Wiring, Active/Inactive I/O, Brightness, Read/Send Hardware, Power/Thermal telemetry, US Letter PDF auto-saved to Desktop |
+| `novastar-diagnostics` | NovaStar Diagnostics | `v1.4.1` | H-Series (H2/H5/H9/H15/H20 UDP 6000), COEX (MX40 Pro REST 8001), Mars/VX/MCTRL (TCP 5200/15200): Mapping, Test Patterns, Click & Drag Board Layout & Port Wiring, Active/Inactive I/O, Brightness, Read/Send Hardware, Power/Thermal telemetry, US Letter PDF auto-saved to Desktop |

@@ -75,10 +75,24 @@
             <button id="btnClearSchoolLogo" class="btn btn-icon" title="Remove school/venue logo" style="display:none;">×</button>
           </div>
         </div>
+      </div>
 
+      <div class="deck-row deck-actions-row">
         <div class="col-actions">
-          <button id="btnSimulate" class="btn" title="Simulate stadium audio with feedback rings and room resonances">Simulate Venue</button>
-          <button id="btnStart" class="btn btn-primary">Start Mic RTA</button>
+          <div class="action-group">
+            <button id="btnExportReport" class="btn btn-export-pdf" title="Auto-save US Letter PDF report directly to Desktop with timestamp">
+              <svg class="pdf-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9.5 1.5H4a1.5 1.5 0 0 0-1.5 1.5v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V5.5L9.5 1.5z"/>
+                <path d="M9.5 1.5V5.5H13.5"/>
+                <path d="M8 7.5v4.5M6 10l2 2 2-2"/>
+              </svg>
+              <span>Export PDF Report</span>
+            </button>
+          </div>
+          <div class="action-group">
+            <button id="btnSimulate" class="btn" title="Simulate stadium audio with feedback rings and room resonances">Simulate Venue</button>
+            <button id="btnStart" class="btn btn-primary">Start Mic RTA</button>
+          </div>
         </div>
       </div>
     </section>
@@ -163,7 +177,6 @@
             <span>Problem Frequencies &amp; EQ Recommendations</span>
             <span class="count-pill" id="activeIssuesCount">0</span>
           </h3>
-          <button id="btnExportReport" class="btn btn-primary btn-sm" title="Auto-save US Letter PDF report directly to Desktop with timestamp">Export PDF Report</button>
         </div>
         <div class="card-body" id="activeIssuesList">
           <div class="venue-box" id="venueAdviceBox"></div>

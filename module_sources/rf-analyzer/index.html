@@ -94,9 +94,17 @@
         </div>
       </div>
 
-      <div class="deck-row">
+      <div class="deck-row deck-actions-row">
         <div class="col-actions">
           <div class="action-group">
+            <button id="btnExportReport" class="btn btn-export-pdf" title="Auto-save US Letter PDF report directly to Desktop with timestamp">
+              <svg class="pdf-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9.5 1.5H4a1.5 1.5 0 0 0-1.5 1.5v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V5.5L9.5 1.5z"/>
+                <path d="M9.5 1.5V5.5H13.5"/>
+                <path d="M8 7.5v4.5M6 10l2 2 2-2"/>
+              </svg>
+              <span>Export PDF Report</span>
+            </button>
             <button id="btnImportCsv" class="btn" title="Import a CSV RF scan from Wireless Workbench, RF Explorer, or TinySA">Import CSV Scan</button>
             <button id="btnTestShure" class="btn" style="display:none;" title="Query Shure receiver model & active frequencies over TCP 2202">Identify Receiver</button>
           </div>
@@ -152,7 +160,6 @@
           <button id="btnToggleTv" class="btn btn-sm btn-active">US TV Channels</button>
           <button id="btnToggleBanned" class="btn btn-sm btn-active">US Banned Bands</button>
           <button id="btnToggleMaxHold" class="btn btn-sm btn-active">Max Hold</button>
-          <button id="btnExportReport" class="btn btn-primary btn-sm" title="Auto-save US Letter PDF report directly to Desktop with timestamp">Export PDF Report</button>
         </div>
       </div>
 

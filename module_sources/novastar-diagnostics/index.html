@@ -8,7 +8,7 @@
 </head>
 <body>
   <div class="page">
-    <!-- DISCOVERY, ADAPTER & 4K REPORT CONTROL DECK -->
+    <!-- DISCOVERY, ADAPTER & PDF REPORT CONTROL DECK -->
     <section class="control-deck">
       <div class="deck-row">
         <div class="field col-nic">
@@ -58,13 +58,23 @@
             <button id="btnClearSchoolLogo" class="btn btn-icon" title="Remove venue logo" style="display:none;">×</button>
           </div>
         </div>
+      </div>
 
-        <div class="field col-actions">
-          <label>Discovery &amp; Reporting</label>
+      <div class="deck-row deck-actions-row">
+        <div class="col-actions">
           <div class="action-group">
-            <button id="btnScanProcessors" class="btn btn-primary">Scan for NovaStar</button>
+            <button id="btnExportReport" class="btn btn-export-pdf" title="Auto-save US Letter PDF report directly to Desktop with timestamp">
+              <svg class="pdf-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9.5 1.5H4a1.5 1.5 0 0 0-1.5 1.5v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V5.5L9.5 1.5z"/>
+                <path d="M9.5 1.5V5.5H13.5"/>
+                <path d="M8 7.5v4.5M6 10l2 2 2-2"/>
+              </svg>
+              <span>Export PDF Report</span>
+            </button>
+          </div>
+          <div class="action-group">
             <button id="btnSimulate" class="btn" title="Load a realistic stadium fleet of NovaStar processors for testing">Simulate Fleet</button>
-            <button id="btnExportReport" class="btn" title="Auto-save US Letter PDF diagnostics report directly to Desktop with timestamp">Export PDF</button>
+            <button id="btnScanProcessors" class="btn btn-primary">Scan for NovaStar</button>
           </div>
         </div>
       </div>
