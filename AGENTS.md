@@ -64,7 +64,7 @@ Every new or updated module must follow this exact loop:
 ## Current Published Modules
 | Module ID | Name | Version | Highlights |
 | :--- | :--- | :--- | :--- |
-| `serial-data-parser` | Serial Data Parser | `v1.1.0` | USB-to-Serial COM sports scoreboard parser (Daktronics, Fair-Play, Nevco, OES ISC9000 Standard/Pro & ISC Edge Standard/Pro, Watchfire, etc.) |
+| `serial-data-parser` | Serial Data Parser | `v1.2.0` | USB-to-Serial COM sports scoreboard parser (Daktronics, Fair-Play, OES ISC9000 Standard/Pro & ISC Edge Standard/Pro, All American Scoreboards MSC 9000 / MP-8000 / 9000 Handheld / MP-7000–MP-2000 / Shot Clock, Nevco, Electro-Mech, Varsity) |
 | `rta-analyzer` | Venue RTA Analyzer | `v1.3.1` | Raw mic FFT/RTA graph, feedback ring catcher, parametric notch EQ suggestions, US Letter PDF auto-saved to Desktop |
 | `rf-analyzer` | RF Spectrum Analyzer | `v1.1.1` | USB RF Explorer, TinySA, Shure TCP 2202 scan, US FCC legal unlicensed open ranges, US Letter PDF auto-saved to Desktop |
 | `ip-scanner` | IP Network Scanner | `v1.2.1` | LAN/WAN adapter selector, full 59k+ offline IEEE MAC OUI vendor DB + active HTTP/Shure device fingerprinting, US Letter PDF auto-saved to Desktop |

@@ -13,6 +13,8 @@ window.ScoreboardParsers = (function () {
   const CR = 0x0d;
   const LF = 0x0a;
   const OES_START = 0x80;
+  const AA_CARET = 0x5e; // '^'
+  const AA_SYNC = 0xaa;
 
   function bytesToAscii(bytes) {
     let out = "";
@@ -323,6 +325,7 @@ window.ScoreboardParsers = (function () {
       if (this.protocol === "daktronics_rtd") return this._extractDaktronics();
       if (this.protocol === "oes_std") return this._extractOes();
       if (this.protocol === "oes_pro") return this._extractOesPro();
+      if (this.protocol === "all_american") return this._extractAllAmerican();
       if (this.protocol === "stx_etx") return this._extractStxEtx();
       return this._extractGeneric();
     }
@@ -517,6 +520,134 @@ window.ScoreboardParsers = (function () {
           payloadAscii: payloadStr,
           checksumOk,
           meta: `OES Pro${sportTag ? ` [${sportTag}]` : ""} (${payloadBytes.length}B)`,
+          fields: { ...this.state },
+        });
+      }
+      return packets;
+    }
+
+    _extractAllAmerican() {
+      const packets = [];
+      while (true) {
+        const stxIdx = this.rxBuffer.indexOf(STX);
+        const caretIdx = this.rxBuffer.indexOf(AA_CARET);
+        const syncIdx = this.rxBuffer.indexOf(AA_SYNC);
+
+        // Pick earliest valid start marker if any exist
+        const candidates = [
+          { type: "stx", idx: stxIdx },
+          { type: "caret", idx: caretIdx },
+          { type: "sync", idx: syncIdx },
+        ].filter((c) => c.idx !== -1);
+
+        if (candidates.length === 0) {
+          // Fallback: CR/LF-delimited ASCII or mixed frames (e.g. serial bridge / ScoreLink output)
+          const lfIdx = this.rxBuffer.indexOf(LF);
+          const crIdx = this.rxBuffer.indexOf(CR);
+          const endIdx = crIdx !== -1 && (lfIdx === -1 || crIdx < lfIdx) ? crIdx : lfIdx;
+          if (endIdx !== -1) {
+            const rawLine = this.rxBuffer.slice(0, endIdx + 1);
+            this.rxBuffer = this.rxBuffer.slice(endIdx + 1);
+            if (this.rxBuffer[0] === LF) this.rxBuffer.shift();
+            const payloadBytes = rawLine.slice(0, -1);
+            const ascii = bytesToAscii(payloadBytes).replace(/[\r\n]+$/, "");
+            if (ascii.trim().length >= 4) {
+              const extracted =
+                tryParseKeyValueOrJson(ascii) || decodeOesProByOffsetMap(payloadBytes, this.offsetMap);
+              Object.assign(this.state, extracted);
+              packets.push({
+                rawBytes: new Uint8Array(rawLine),
+                payloadAscii: ascii,
+                checksumOk: null,
+                meta: `All American Line (${payloadBytes.length}B)`,
+                fields: { ...this.state },
+              });
+            }
+            continue;
+          }
+          break;
+        }
+
+        candidates.sort((a, b) => a.idx - b.idx);
+        const first = candidates[0];
+        const startIdx = first.idx;
+
+        let endIdx = -1;
+        if (first.type === "stx") {
+          const etxIdx = this.rxBuffer.indexOf(ETX, startIdx + 1);
+          const crIdx = this.rxBuffer.indexOf(CR, startIdx + 1);
+          if (etxIdx !== -1 && (crIdx === -1 || etxIdx < crIdx)) endIdx = etxIdx;
+          else if (crIdx !== -1) endIdx = crIdx;
+        } else if (first.type === "caret") {
+          const crIdx = this.rxBuffer.indexOf(CR, startIdx + 1);
+          const lfIdx = this.rxBuffer.indexOf(LF, startIdx + 1);
+          const etxIdx = this.rxBuffer.indexOf(ETX, startIdx + 1);
+          const ends = [crIdx, lfIdx, etxIdx].filter((i) => i !== -1);
+          if (ends.length) endIdx = Math.min(...ends);
+        } else {
+          // 0xAA sync packet terminated by ETX, CR, or LF
+          const etxIdx = this.rxBuffer.indexOf(ETX, startIdx + 1);
+          const crIdx = this.rxBuffer.indexOf(CR, startIdx + 1);
+          const lfIdx = this.rxBuffer.indexOf(LF, startIdx + 1);
+          const ends = [etxIdx, crIdx, lfIdx].filter((i) => i !== -1);
+          if (ends.length) endIdx = Math.min(...ends);
+        }
+
+        if (endIdx === -1) {
+          if (startIdx > 0) this.rxBuffer = this.rxBuffer.slice(startIdx);
+          break;
+        }
+
+        const rawFrame = this.rxBuffer.slice(startIdx, endIdx + 1);
+        this.rxBuffer = this.rxBuffer.slice(endIdx + 1);
+        // Consume optional trailing CR/LF immediately after ETX
+        if (rawFrame[rawFrame.length - 1] === ETX && (this.rxBuffer[0] === CR || this.rxBuffer[0] === LF)) {
+          this.rxBuffer.shift();
+          if (this.rxBuffer[0] === LF) this.rxBuffer.shift();
+        } else if (rawFrame[rawFrame.length - 1] === CR && this.rxBuffer[0] === LF) {
+          this.rxBuffer.shift();
+        }
+
+        let payloadStart = 1;
+        let payloadEnd = rawFrame.length - 1;
+        let checksumOk = null;
+        let sportTag = "";
+
+        // Standard All American framed header: [STX/'^', 'A' (0x41), sportCode, ...payload..., chkHex(2)?, ETX/CR]
+        const validSportCodes = Object.values(OES_PRO_SPORT_CODE);
+        if (
+          rawFrame.length >= 6 &&
+          (rawFrame[0] === STX || rawFrame[0] === AA_CARET) &&
+          rawFrame[1] === 0x41 &&
+          validSportCodes.includes(rawFrame[2])
+        ) {
+          sportTag = String.fromCharCode(rawFrame[2]);
+          payloadStart = 3;
+          const chkRegion = rawFrame.slice(rawFrame.length - 3, rawFrame.length - 1);
+          const chkStr = bytesToAscii(chkRegion).toUpperCase();
+          if (/^[0-9A-F]{2}$/.test(chkStr)) {
+            const expected = calcXorChecksum(rawFrame.slice(0, rawFrame.length - 3))
+              .toString(16)
+              .toUpperCase()
+              .padStart(2, "0");
+            checksumOk = chkStr === expected;
+            payloadEnd = rawFrame.length - 3;
+          }
+        } else if (rawFrame[0] === AA_SYNC && rawFrame.length >= 4 && rawFrame[1] === 0x55) {
+          payloadStart = 2;
+        }
+
+        const payloadBytes = rawFrame.slice(payloadStart, Math.max(payloadStart, payloadEnd));
+        const payloadStr = bytesToAscii(payloadBytes);
+        const extracted =
+          tryParseKeyValueOrJson(payloadStr) || decodeOesProByOffsetMap(payloadBytes, this.offsetMap);
+        Object.assign(this.state, extracted);
+
+        packets.push({
+          rawBytes: new Uint8Array(rawFrame),
+          payloadAscii: payloadStr,
+          checksumOk,
+          meta: `All American${sportTag ? ` [${sportTag}]` : ""} (${payloadBytes.length}B)`,
           fields: { ...this.state },
         });
       }
@@ -803,6 +934,23 @@ window.ScoreboardParsers = (function () {
         const frame = new Uint8Array(body.length + 2 + 1);
         frame.set(body, 0);
         frame.set(chkHex, body.length);
+        frame[frame.length - 1] = CR;
+        return frame;
+      }
+
+      if (this.protocol === "all_american") {
+        const payload = asciiToBytes(this._buildFixedPayload(values, this.offsetMap));
+        const sportCode = OES_PRO_SPORT_CODE[this.sportId] || 0x46;
+        const body = new Uint8Array(3 + payload.length);
+        body[0] = STX;
+        body[1] = 0x41; // 'A' All American frame identifier
+        body[2] = sportCode;
+        body.set(payload, 3);
+        const chkHex = asciiToBytes(calcXorChecksum(body).toString(16).toUpperCase().padStart(2, "0"));
+        const frame = new Uint8Array(body.length + 2 + 2);
+        frame.set(body, 0);
+        frame.set(chkHex, body.length);
+        frame[frame.length - 2] = ETX;
         frame[frame.length - 1] = CR;
         return frame;
       }
