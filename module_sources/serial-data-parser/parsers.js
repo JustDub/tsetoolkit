@@ -13,8 +13,21 @@ window.ScoreboardParsers = (function () {
   const CR = 0x0d;
   const LF = 0x0a;
   const OES_START = 0x80;
+  const AA_FC = 0xfc;
   const AA_CARET = 0x5e; // '^'
   const AA_SYNC = 0xaa;
+
+  function bcdByte(b) {
+    const hi = (b >> 4) & 0x0f;
+    const lo = b & 0x0f;
+    if (hi > 9 || lo > 9) return null;
+    return hi * 10 + lo;
+  }
+
+  function toBcdByte(n) {
+    const v = Math.max(0, Math.min(99, parseInt(n, 10) || 0));
+    return ((Math.floor(v / 10) & 0x0f) << 4) | (v % 10);
+  }
 
   function bytesToAscii(bytes) {
     let out = "";
@@ -529,6 +542,89 @@ window.ScoreboardParsers = (function () {
     _extractAllAmerican() {
       const packets = [];
       while (true) {
+        // Priority 1: Native All American 8000/9000/MSC-9000 32-byte 0xFC BCD packets
+        // Format: [0xFC, cmd(0x61), flags0, flags1, minBCD, secBCD, tenthBCD, playClkBCD, flags2, pageId(0x11/22/33/44), ...20B page payload..., chkLo, chkHi]
+        // Checksum: 16-bit little-endian unsigned sum of bytes[2..29]
+        const fcIdx = this.rxBuffer.indexOf(AA_FC);
+        if (fcIdx !== -1) {
+          if (this.rxBuffer.length < fcIdx + 32) {
+            if (fcIdx > 0) this.rxBuffer = this.rxBuffer.slice(fcIdx);
+            break;
+          }
+          const rawFrame = this.rxBuffer.slice(fcIdx, fcIdx + 32);
+          let calcSum = 0;
+          for (let i = 2; i <= 29; i++) calcSum = (calcSum + rawFrame[i]) & 0xffff;
+          const actualSum = rawFrame[30] | (rawFrame[31] << 8);
+
+          if (calcSum === actualSum) {
+            this.rxBuffer = this.rxBuffer.slice(fcIdx + 32);
+            const fields = {};
+
+            // Common clock header present in all 4 pages (0x11, 0x22, 0x33, 0x44)
+            const mins = bcdByte(rawFrame[4]);
+            const secs = bcdByte(rawFrame[5]);
+            const tenths = bcdByte(rawFrame[6]);
+            const playClk = bcdByte(rawFrame[7]);
+
+            if (mins !== null && secs !== null) {
+              if (mins === 0 && tenths !== null && tenths <= 9) {
+                fields.mainClock = `${String(secs).padStart(2, " ")}.${tenths}`;
+              } else {
+                fields.mainClock = `${String(mins).padStart(2, " ")}:${String(secs).padStart(2, "0")}`;
+              }
+            }
+            if (playClk !== null) {
+              const pStr = String(playClk).padStart(2, "0");
+              fields.playClock = pStr;
+              fields.shotClock = pStr;
+            }
+
+            const pageId = rawFrame[9];
+            if (pageId === 0x11) {
+              // Page 0x11: Main Scoreboard Data (BCD)
+              const hLow = bcdByte(rawFrame[10]);
+              const hHigh = bcdByte(rawFrame[11]);
+              if (hLow !== null) {
+                const hVal = (hHigh !== null && hHigh < 10 ? hHigh * 100 : 0) + hLow;
+                fields.homeScore = String(hVal);
+              }
+              const gLow = bcdByte(rawFrame[12]);
+              const gHigh = bcdByte(rawFrame[13]);
+              if (gLow !== null) {
+                const gVal = (gHigh !== null && gHigh < 10 ? gHigh * 100 : 0) + gLow;
+                fields.guestScore = String(gVal);
+              }
+
+              const periodLow = rawFrame[14] & 0x0f;
+              if (periodLow <= 9) {
+                fields.period = String(periodLow);
+                fields.inning = String(periodLow);
+              }
+
+              // Byte 19: High nibble = Home TOL, Low nibble = Guest TOL
+              const hTol = (rawFrame[19] >> 4) & 0x0f;
+              const gTol = rawFrame[19] & 0x0f;
+              if (hTol <= 9) fields.homeTimeouts = String(hTol);
+              if (gTol <= 9) fields.guestTimeouts = String(gTol);
+            }
+
+            Object.assign(this.state, fields);
+            const pageHex = pageId.toString(16).toUpperCase().padStart(2, "0");
+            packets.push({
+              rawBytes: new Uint8Array(rawFrame),
+              payloadAscii: `Pg ${pageHex} CLK=${this.state.mainClock || "--:--"} H=${this.state.homeScore ?? "-"} G=${this.state.guestScore ?? "-"} P=${this.state.period ?? "-"} DOG=${this.state.playClock ?? "--"}`,
+              checksumOk: true,
+              meta: `All American 0xFC [Pg ${pageHex}] (32B)`,
+              fields: { ...this.state },
+            });
+            continue;
+          } else {
+            // Not a valid 32B 0xFC frame at fcIdx; advance past this byte to resync
+            this.rxBuffer = this.rxBuffer.slice(fcIdx + 1);
+            continue;
+          }
+        }
+
         const stxIdx = this.rxBuffer.indexOf(STX);
         const caretIdx = this.rxBuffer.indexOf(AA_CARET);
         const syncIdx = this.rxBuffer.indexOf(AA_SYNC);
@@ -939,19 +1035,33 @@ window.ScoreboardParsers = (function () {
       }
 
       if (this.protocol === "all_american") {
-        const payload = asciiToBytes(this._buildFixedPayload(values, this.offsetMap));
-        const sportCode = OES_PRO_SPORT_CODE[this.sportId] || 0x46;
-        const body = new Uint8Array(3 + payload.length);
-        body[0] = STX;
-        body[1] = 0x41; // 'A' All American frame identifier
-        body[2] = sportCode;
-        body.set(payload, 3);
-        const chkHex = asciiToBytes(calcXorChecksum(body).toString(16).toUpperCase().padStart(2, "0"));
-        const frame = new Uint8Array(body.length + 2 + 2);
-        frame.set(body, 0);
-        frame.set(chkHex, body.length);
-        frame[frame.length - 2] = ETX;
-        frame[frame.length - 1] = CR;
+        // Generate native 32-byte All American 8000/9000/MSC-9000 0xFC Page 0x11 BCD packet
+        const frame = new Uint8Array(32);
+        frame[0] = AA_FC;
+        frame[1] = 0x61;
+        frame[2] = 0x00;
+        frame[3] = 0x08;
+        const mins = Math.floor(this.clockSec / 60);
+        const secs = this.clockSec % 60;
+        frame[4] = toBcdByte(mins);
+        frame[5] = toBcdByte(secs);
+        frame[6] = 0x00;
+        frame[7] = toBcdByte(this.shotSec);
+        frame[8] = 0x00;
+        frame[9] = 0x11; // Page 0x11 Main Scoreboard Data
+        frame[10] = toBcdByte(this.homeScore % 100);
+        frame[11] = toBcdByte(Math.floor(this.homeScore / 100));
+        frame[12] = toBcdByte(this.guestScore % 100);
+        frame[13] = toBcdByte(Math.floor(this.guestScore / 100));
+        const p = Math.max(0, Math.min(9, this.period));
+        frame[14] = (p << 4) | p;
+        frame[19] = (2 << 4) | 3; // Home TOL=2, Guest TOL=3
+        frame[23] = 0x0a;
+        frame[24] = 0x0a;
+        let sum = 0;
+        for (let i = 2; i <= 29; i++) sum = (sum + frame[i]) & 0xffff;
+        frame[30] = sum & 0xff;
+        frame[31] = (sum >> 8) & 0xff;
         return frame;
       }
 
